@@ -26,6 +26,7 @@
   --bg: #121615; --panel: #1a201e; --fg: #e6ebe8; --muted: #9aa5a0; --line: #2c3532;
   --accent: #5fbf9f; --accent-ink: #0d1412; --hyg: #f0745f; --org: #e0a84a; --expired: #6f7874; color-scheme: dark }
 * { box-sizing: border-box }
+[hidden] { display: none !important }
 html, body { height: 100%; margin: 0 }
 body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font-body); display: flex; flex-direction: column }
 a { color: var(--accent) }
@@ -36,7 +37,14 @@ h1 { font: 400 1.6rem/1.1 var(--font-display); margin: 0; letter-spacing: -0.01e
 .brand p { margin: 0; color: var(--muted); font-size: .88rem }
 .brand button { margin-left: auto }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
-.filters input[type=search] { flex: 1 1 220px; min-width: 0 }
+.search { display: flex; gap: 6px; flex: 1 1 260px; min-width: 0 }
+.search input { flex: 1; min-width: 0 }
+.search button { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); white-space: nowrap }
+.near { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: .88rem }
+.near b { font-weight: 600 }
+.near button { margin-left: auto }
+.dist { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums }
+.pin { background: var(--fg); border: 3px solid var(--panel); border-radius: 50%; box-shadow: 0 0 0 2px var(--fg) }
 input, select, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px }
 button { cursor: pointer }
 button.link { background: none; border: none; color: var(--accent); padding: 4px; text-decoration: underline }
@@ -89,7 +97,10 @@ dialog p, dialog li { font-size: .9rem }
     <button class="link" id="aboutBtn" type="button">이용 안내 · 정정 요청</button>
   </div>
   <div class="filters">
-    <input type="search" id="q" placeholder="업소명, 주소, 위반 품목 검색 (예: 배추김치, 강남구)" aria-label="검색">
+    <form id="searchForm" class="search" role="search">
+      <input type="search" id="q" placeholder="시장·동네·업소명 검색 (예: 광장시장, 망원동, 배추김치)" aria-label="검색" enterkeyhint="search">
+      <button type="submit" id="goBtn">위치로 이동</button>
+    </form>
     <label class="chip"><input type="checkbox" id="fHyg" checked><span class="dot hyg"></span>위생·안전</label>
     <label class="chip"><input type="checkbox" id="fOrg" checked><span class="dot org"></span>원산지·표시</label>
     <select id="fSido" aria-label="시·도"><option value="">전국</option></select>
@@ -103,6 +114,7 @@ dialog p, dialog li { font-size: .9rem }
 <main>
   <div id="map" role="region" aria-label="지도"></div>
   <aside>
+    <div class="near" id="near" hidden><span id="nearText"></span><button class="link" id="nearClear" type="button">전체 보기</button></div>
     <div class="count"><span id="count">불러오는 중…</span><span id="nogeo"></span></div>
     <ul id="list"></ul>
   </aside>
@@ -145,9 +157,11 @@ if (CONTACT) { $("contactValue").textContent = CONTACT; $("copyContact").hidden 
 $("copyContact").onclick = () => navigator.clipboard?.writeText(CONTACT).catch(() => {});
 $("aboutBtn").onclick = () => $("about").showModal();
 
-const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([36.3, 127.8], 7);
+// 한국 밖은 보여주지 않는다 (지도 타일을 불필요하게 받지 않도록)
+const KOREA = L.latLngBounds([32.8, 124.0], [38.9, 132.0]);
+const map = L.map("map", { zoomControl: true, preferCanvas: true, maxBounds: KOREA.pad(0.05), maxBoundsViscosity: 1, minZoom: 7 }).setView([36.3, 127.8], 7);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  maxZoom: 19, minZoom: 7, bounds: KOREA, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 }).addTo(map);
 const cluster = L.markerClusterGroup({
   showCoverageOnHover: false, maxClusterRadius: 45,
@@ -182,8 +196,11 @@ function marker(r) {
   return m;
 }
 
+const RADIUS = 1000; // 장소 검색 시 주변 반경 (미터)
+let NEAR = null, pin = null;
+
 function filtered() {
-  const q = $("q").value.trim().toLowerCase();
+  const q = NEAR ? "" : $("q").value.trim().toLowerCase();
   const terms = q ? q.split(/\s+/) : [];
   const hyg = $("fHyg").checked, org = $("fOrg").checked, exp = $("fExp").checked;
   const sido = $("fSido").value, sgg = $("fSgg").value, days = +$("fPeriod").value;
@@ -192,7 +209,9 @@ function filtered() {
     (r.category === "위생·안전" ? hyg : org) && (exp || !r.expired) &&
     (!sido || r.sido === sido) && (!sgg || r.sigungu === sgg) &&
     (!since || (r.decisionDate || "") >= since) &&
-    terms.every(t => r._q.includes(t)));
+    terms.every(t => r._q.includes(t)) &&
+    (!NEAR || (r.lat != null && (r._d = map.distance([r.lat, r.lng], [NEAR.lat, NEAR.lng])) <= RADIUS)))
+    .sort(NEAR ? (a, b) => a._d - b._d : () => 0);
 }
 
 function render() {
@@ -204,17 +223,21 @@ function render() {
   $("count").textContent = `${shown.length.toLocaleString()}건`;
   $("nogeo").textContent = shown.length - geo.length ? `지도 위치 없음 ${shown.length - geo.length}건` : "";
   renderList();
-  if (geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
+  if (NEAR) {
+    $("near").hidden = false;
+    $("nearText").innerHTML = `<b>${esc(NEAR.label)}</b> 주변 1km · ${shown.length ? shown.length + "건" : "공개된 적발 기록 없음"}`;
+  } else $("near").hidden = true;
+  if (!NEAR && geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
 }
 
 function renderList() {
   const ul = $("list");
-  if (!shown.length) { ul.innerHTML = `<li class="empty">조건에 맞는 기록이 없어요. 검색어나 필터를 바꿔 보세요.</li>`; return; }
+  if (!shown.length) { ul.innerHTML = `<li class="empty">${NEAR ? "이 주변 1km 안에는 공개된 위생·원산지 적발 기록이 없어요." : "이름이 일치하는 기록이 없어요. 시장이나 동네 이름이라면 <b>위치로 이동</b>을 눌러 보세요."}</li>`; return; }
   ul.innerHTML = shown.slice(0, limit).map(r => `
     <li data-id="${esc(r.id)}" tabindex="0">
       <div class="row1"><span class="dot ${kind(r)}"></span><strong>${esc(r.name)}</strong></div>
       <div class="viol">${esc(r.item ? r.item + " · " : "")}${esc(r.violation)}</div>
-      <div class="meta">${esc(r.decisionDate || "")} · ${esc(r.sido)} ${esc(r.sigungu)} · ${esc(r.disposition)}</div>
+      <div class="meta">${NEAR ? `<span class="dist">${r._d < 1000 ? Math.round(r._d) + "m" : (r._d / 1000).toFixed(1) + "km"}</span> · ` : ""}${esc(r.decisionDate || "")} · ${esc(r.sido)} ${esc(r.sigungu)} · ${esc(r.disposition)}</div>
     </li>`).join("") + (shown.length > limit ? `<li class="more"><button type="button" id="moreBtn">더 보기 (${(shown.length - limit).toLocaleString()}건 남음)</button></li>` : "");
 }
 
@@ -245,8 +268,47 @@ function fillSgg() {
   sel.disabled = !sido;
 }
 
+function clearNear() {
+  NEAR = null;
+  if (pin) { map.removeLayer(pin); pin = null; }
+}
+
+async function placeSearch(q) {
+  const url = "https://nominatim.openstreetmap.org/search?" + new URLSearchParams({
+    q, format: "jsonv2", countrycodes: "kr", limit: "1", "accept-language": "ko",
+    viewbox: "124,38.9,132,32.8", bounded: "1"
+  });
+  try {
+    const res = await fetch(url, { headers: { "Accept": "application/json" } });
+    const [hit] = await res.json();
+    return hit ? { lat: +hit.lat, lng: +hit.lon, label: q } : null;
+  } catch { return null; }
+}
+
+$("searchForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("q").value.trim();
+  if (!q) { clearNear(); render(); return; }
+  $("goBtn").disabled = true; $("goBtn").textContent = "찾는 중…";
+  const place = await placeSearch(q);
+  $("goBtn").disabled = false; $("goBtn").textContent = "위치로 이동";
+  if (place) {
+    clearNear();
+    NEAR = place;
+    pin = L.marker([place.lat, place.lng], { icon: L.divIcon({ className: "pin", iconSize: [14, 14] }), keyboard: false })
+      .bindTooltip(q, { permanent: true, direction: "top", offset: [0, -8] }).addTo(map);
+    map.flyTo([place.lat, place.lng], 16, { duration: 0.8 });
+    render();
+  } else {
+    clearNear();
+    render();
+    if (!shown.length) $("count").textContent = `"${q}"을(를) 찾지 못했어요. 시장 이름에 지역을 붙여 보세요 (예: 대구 서문시장).`;
+  }
+});
+$("nearClear").addEventListener("click", () => { clearNear(); $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
+
 let t;
-$("q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(render, 200); });
+$("q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { if (NEAR) clearNear(); render(); }, 200); });
 ["fHyg", "fOrg", "fExp", "fPeriod", "fSgg"].forEach(id => $(id).addEventListener("change", render));
 $("fSido").addEventListener("change", () => { fillSgg(); render(); });
 
