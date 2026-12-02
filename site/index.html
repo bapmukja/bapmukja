@@ -9,6 +9,17 @@
 <meta name="theme-color" content="#141414">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="description" content="식품의약품안전처와 국립농산물품질관리원이 공개한 위생·원산지 위반 처분 기록을 지도로 모아 보는 비영리 서비스">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="먹기 전에 지도">
+<meta property="og:title" content="먹기 전에 지도 · 우리 동네 원산지·위생 위반 기록">
+<meta property="og:description" content="시장 가기 전에, 먹기 전에. 식약처·농관원이 공개한 위생·원산지 위반 처분을 지도에서 확인하세요.">
+<meta property="og:url" content="https://bapmukja.github.io/bapmukja/">
+<meta property="og:image" content="https://bapmukja.github.io/bapmukja/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://bapmukja.github.io/bapmukja/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -47,6 +58,7 @@ a { color: inherit; text-underline-offset: 3px }
 .sign .sub { font-size: .86rem; color: var(--ink-2); line-height: 1.4; max-width: 34ch }
 .sign .sub b { color: var(--ink); font-weight: 500 }
 .sign .about { margin-left: auto; font-size: .86rem; background: none; border: 1.5px solid var(--rule); color: var(--ink); padding: 6px 12px; cursor: pointer; font-family: var(--f-body) }
+.sign .share { margin-left: auto } .sign .share + .about { margin-left: 8px }
 .sign .about:hover { background: var(--ink); color: var(--paper) }
 
 /* 도장 */
@@ -192,13 +204,15 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
   .board .item, .board .orig { padding: 6px 10px }
   .viol { font-size: .95rem }
   .near { font-size: 1rem; padding: 12px 16px }
-  .sign .about { margin-left: 0 }
+  .sign .about { margin-left: 0 } .sign .share { margin-left: auto }
   .sign { padding-block: 12px 10px; gap: 8px 12px }
   .sign .sub { max-width: none; flex-basis: 100%; order: 3; font-size: .8rem }
-  .sign .about { order: 2; margin-left: auto; padding: 4px 9px; font-size: .78rem }
+  .sign .about { order: 2; margin-left: 6px; padding: 4px 9px; font-size: .78rem }
+  .sign .share { margin-left: auto } .sign .about .lg { display: none }
   .toggles, .selects { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1 1 100% }
   .tg, select { flex: none }
 }
+@media (max-width: 440px) { .sign > .stamp { display: none } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
 </style>
 </head>
@@ -208,7 +222,8 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
     <h1>먹기 전에 지도</h1>
     <span class="stamp" aria-hidden="true">공표 기록</span>
     <p class="sub">식약처·농관원이 공개한 <b>위생</b>·<b>원산지</b> 위반 처분 <span id="updated"></span></p>
-    <button class="about" id="aboutBtn" type="button">이용 안내 · 정정 요청</button>
+    <button class="about share" id="shareBtn" type="button">공유</button>
+    <button class="about" id="aboutBtn" type="button">안내<span class="lg"> · 정정 요청</span></button>
   </div>
   <div class="controls gutter">
     <form id="searchForm" class="search" role="search">
@@ -489,6 +504,7 @@ async function placeSearch(q) {
 $("searchForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = $("q").value.trim();
+  setParam(q);
   if (!q) { clearNear(); render(); return; }
   $("goBtn").disabled = true; $("goBtn").textContent = "찾는 중…";
   const place = await placeSearch(q);
@@ -506,6 +522,17 @@ $("searchForm").addEventListener("submit", async (e) => {
     render();
     if (!shown.length) $("count").textContent = `"${q}" 위치를 찾지 못했어요. 지역을 붙여 보세요 (예: 대구 서문시장).`;
   }
+});
+function setParam(q) {
+  try { history.replaceState(null, "", q ? "?q=" + encodeURIComponent(q) : location.pathname); } catch (e) {}
+}
+$("shareBtn").addEventListener("click", async () => {
+  const q = $("q").value.trim();
+  const url = location.origin + location.pathname + (q && NEAR && NEAR.label !== "내 위치" ? "?q=" + encodeURIComponent(q) : "");
+  const text = q && NEAR && NEAR.label !== "내 위치" ? `${q} 주변 위생·원산지 위반 기록` : "시장 가기 전에, 먹기 전에. 위생·원산지 위반 기록 지도";
+  if (navigator.share) { try { await navigator.share({ title: "먹기 전에 지도", text, url }); } catch (e) {} return; }
+  try { await navigator.clipboard.writeText(url); say("링크를 복사했어요. 단톡방이나 커뮤니티에 붙여 넣어 보세요."); }
+  catch (e) { say(url); }
 });
 function say(msg) {
   const t = $("toast"); t.textContent = msg; t.hidden = false;
@@ -546,7 +573,7 @@ $("meBtn").addEventListener("click", () => {
     navigator.geolocation.getCurrentPosition(gotPos, posFail, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   }, { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 });
 });
-$("nearClear").addEventListener("click", () => { clearNear(); showAll = false; $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
+$("nearClear").addEventListener("click", () => { setParam(""); clearNear(); showAll = false; $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
 
 let t;
 $("q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { if (NEAR) clearNear(); render(); }, 200); });
@@ -566,6 +593,8 @@ Promise.all([fetch("data/records.json").then(r => r.json()), fetch("data/meta.js
     const sidos = [...new Set(ALL.map(r => r.sido).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
     $("fSido").insertAdjacentHTML("beforeend", sidos.map(s => `<option>${esc(s)}</option>`).join(""));
     render();
+    const q0 = new URLSearchParams(location.search).get("q");
+    if (q0) { $("q").value = q0; $("searchForm").requestSubmit(); }
   })
   .catch(() => { $("count").textContent = "자료를 불러오지 못했어요. 잠시 후 새로고침해 주세요."; });
 </script>
