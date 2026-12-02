@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>먹기 전에 지도</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect x=%223%22 y=%223%22 width=%2226%22 height=%2226%22 rx=%223%22 fill=%22none%22 stroke=%22%23c8281e%22 stroke-width=%223%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-size=%2215%22 font-weight=%22900%22 text-anchor=%22middle%22 fill=%22%23c8281e%22%3E%EC%9C%84%3C/text%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#141414">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="description" content="식품의약품안전처와 국립농산물품질관리원이 공개한 위생·원산지 위반 처분 기록을 지도로 모아 보는 비영리 서비스">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -71,6 +74,15 @@ a { color: inherit; text-underline-offset: 3px }
 .selects { display: flex; flex-wrap: wrap; gap: 6px }
 select { font: inherit; font-size: .88rem; color: var(--ink); background: var(--paper); border: 1.5px solid var(--hair); border-radius: 0; padding: 6px 8px; min-width: 0 }
 select:disabled { opacity: .5 }
+
+.me { display: inline-flex; align-items: center; gap: 8px; border: 1.5px solid var(--seal); background: var(--seal); color: var(--on-seal); font: 700 .95rem var(--f-body); padding: 0 16px; cursor: pointer; white-space: nowrap; min-height: 42px }
+.me:disabled { opacity: .6 }
+.me-dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 35%, transparent) }
+.views { display: none }
+.zero { margin: 16px; border: 2.5px solid var(--rule); padding: 18px 16px; text-align: center }
+.zero strong { display: block; font: 400 1.5rem/1.2 var(--f-sign); margin-bottom: 6px }
+.zero p { margin: 0; font-size: .86rem; color: var(--ink-2) }
+.me-pos { background: var(--blue); border: 3px solid var(--paper); border-radius: 50%; box-shadow: 0 0 0 2px var(--blue), 0 0 0 9px color-mix(in srgb, var(--blue) 22%, transparent) }
 
 /* 본문 */
 main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0 }
@@ -141,10 +153,28 @@ dialog .row code { font: 500 .95rem var(--f-num); border: 1.5px solid var(--rule
 dialog button { background: var(--ink); color: var(--paper); border: 0; font: inherit; font-size: .88rem; padding: 7px 14px; cursor: pointer }
 
 @media (max-width: 860px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 52vh auto }
-  aside { border-left: none; border-top: 3px solid var(--rule) }
+  body { height: auto; min-height: 100% }
+  .search { flex-basis: 100% }
+  .me { flex: 1 1 100%; justify-content: center; min-height: 48px; font-size: 1.05rem }
+  .views { display: grid; grid-template-columns: 1fr 1fr; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 1000; background: var(--paper); border-bottom: 3px solid var(--rule) }
+  .views button { font: 700 1rem var(--f-body); padding: 12px 0; background: var(--paper); color: var(--ink-2); border: 0; cursor: pointer }
+  .views button[aria-selected="true"] { background: var(--ink); color: var(--paper) }
+  main { display: block; position: relative }
+  /* 지도는 크기를 유지한 채 숨긴다 (크기 0이면 지도 계산이 깨진다) */
+  main.show-list #map { position: absolute; inset: 0 0 auto 0; visibility: hidden; pointer-events: none }
+  /* 지도 보기: 탭 아래를 화면 가득 채운다 */
+  body.mapmode .views { position: fixed; left: 0; right: 0; top: 0; padding-top: env(safe-area-inset-top, 0px) }
+  main.show-map #map { position: fixed; left: 0; right: 0; bottom: 0; top: calc(52px + env(safe-area-inset-top, 0px)); height: auto; z-index: 900 }
+  main.show-map aside { display: none }
+  #map { height: calc(100svh - 52px - env(safe-area-inset-top, 0px)); min-height: 360px }
+  aside { border-left: none }
   #list { overflow: visible }
-  body { height: auto }
+  .rec { padding: 14px 16px; gap: 8px }
+  .rec .name { font-size: 1.12rem }
+  .board { font-size: 1rem }
+  .board .item, .board .orig { padding: 6px 10px }
+  .viol { font-size: .95rem }
+  .near { font-size: 1rem; padding: 12px 16px }
   .sign .about { margin-left: 0 }
   .sign { padding-block: 12px 10px; gap: 8px 12px }
   .sign .sub { max-width: none; flex-basis: 100%; order: 3; font-size: .8rem }
@@ -168,6 +198,7 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
       <input type="search" id="q" placeholder="시장·동네·업소 이름 (예: 광장시장, 망원동, 배추김치)" aria-label="검색" enterkeyhint="search" autocomplete="off">
       <button type="submit" id="goBtn">위치로 이동</button>
     </form>
+    <button type="button" id="meBtn" class="me"><span class="me-dot" aria-hidden="true"></span>내 주변</button>
     <div class="toggles">
       <label class="tg org"><input type="checkbox" id="fOrg" checked><span class="box"></span><span>원산지·표시</span></label>
       <label class="tg hyg"><input type="checkbox" id="fHyg" checked><span class="box"></span><span>위생·안전</span></label>
@@ -182,7 +213,11 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
     </div>
   </div>
 </header>
-<main>
+<div class="views" role="tablist" aria-label="보기 전환">
+  <button type="button" role="tab" id="vList" aria-selected="true">목록</button>
+  <button type="button" role="tab" id="vMap" aria-selected="false">지도</button>
+</div>
+<main class="show-list">
   <div id="map" role="region" aria-label="지도"></div>
   <aside>
     <div class="near" id="near" hidden><span id="nearText"></span><button id="nearClear" type="button">전체 보기</button></div>
@@ -230,7 +265,7 @@ $("aboutBtn").onclick = () => $("about").showModal();
 
 // 한국 밖은 보여주지 않는다 (지도 타일을 불필요하게 받지 않도록)
 const KOREA = L.latLngBounds([32.8, 124.0], [38.9, 132.0]);
-const map = L.map("map", { zoomControl: true, preferCanvas: true, maxBounds: KOREA.pad(0.05), maxBoundsViscosity: 1, minZoom: 7 }).setView([36.3, 127.8], 7);
+const map = L.map("map", { zoomControl: !matchMedia("(max-width: 860px)").matches, preferCanvas: true, maxBounds: KOREA.pad(0.05), maxBoundsViscosity: 1, minZoom: 7 }).setView([36.3, 127.8], 7);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19, minZoom: 7, bounds: KOREA, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 }).addTo(map);
@@ -286,8 +321,22 @@ function marker(r) {
   return m;
 }
 
-const RADIUS = 1000; // 장소 검색 시 주변 반경 (미터)
+// 장소 검색은 반경 1km, 내 주변은 300m
 let NEAR = null, pin = null;
+const phone = matchMedia("(max-width: 860px)");
+const km = (m) => m < 1000 ? `${m}m` : `${m / 1000}km`;
+
+function setView(v) {
+  const main = document.querySelector("main");
+  main.classList.toggle("show-map", v === "map");
+  main.classList.toggle("show-list", v !== "map");
+  $("vMap").setAttribute("aria-selected", v === "map");
+  $("vList").setAttribute("aria-selected", v !== "map");
+  document.body.classList.toggle("mapmode", v === "map");
+  if (v === "map") setTimeout(() => map.invalidateSize(), 0);
+}
+$("vList").onclick = () => setView("list");
+$("vMap").onclick = () => setView("map");
 
 function filtered() {
   const q = NEAR ? "" : $("q").value.trim().toLowerCase();
@@ -300,7 +349,7 @@ function filtered() {
     (!sido || r.sido === sido) && (!sgg || r.sigungu === sgg) &&
     (!since || (r.decisionDate || "") >= since) &&
     terms.every(t => r._q.includes(t)) &&
-    (!NEAR || (r.lat != null && (r._d = map.distance([r.lat, r.lng], [NEAR.lat, NEAR.lng])) <= RADIUS)))
+    (!NEAR || (r.lat != null && (r._d = map.distance([r.lat, r.lng], [NEAR.lat, NEAR.lng])) <= NEAR.r)))
     .sort(NEAR ? (a, b) => a._d - b._d : () => 0);
 }
 
@@ -315,14 +364,19 @@ function render() {
   renderList();
   if (NEAR) {
     $("near").hidden = false;
-    $("nearText").innerHTML = `<b>${esc(NEAR.label)}</b> 반경 1km · ${shown.length ? shown.length + "건" : "공개된 적발 기록 없음"}`;
+    $("nearText").innerHTML = `<b>${esc(NEAR.label)}</b> 반경 ${km(NEAR.r)} · ${shown.length ? shown.length + "건" : "기록 없음"}`;
   } else $("near").hidden = true;
   if (!NEAR && geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
 }
 
 function renderList() {
   const ul = $("list");
-  if (!shown.length) { ul.innerHTML = `<li class="empty">${NEAR ? "이 주변 1km 안에는 공개된 위생·원산지 적발 기록이 없어요." : "이름이 일치하는 기록이 없어요. 시장이나 동네 이름이라면 <b>위치로 이동</b>을 눌러 보세요."}</li>`; return; }
+  if (!shown.length) {
+    ul.innerHTML = NEAR
+      ? `<li class="zero"><strong>반경 ${km(NEAR.r)} 안 적발 기록 없음</strong><p>공공기관이 공개한 위생·원산지 위반 처분 가운데 이 근처 기록이 없다는 뜻이에요. 모든 가게가 점검받은 것은 아니에요.</p></li>`
+      : `<li class="empty">이름이 일치하는 기록이 없어요. 시장이나 동네 이름이라면 <b>위치로 이동</b>을 눌러 보세요.</li>`;
+    return;
+  }
   ul.innerHTML = shown.slice(0, limit).map(r => {
     const dist = NEAR ? `<span class="dist num">${r._d < 1000 ? Math.round(r._d) + "m" : (r._d / 1000).toFixed(1) + "km"}</span> · ` : "";
     return `<li class="rec${r.expired ? " expired" : ""}" data-id="${esc(r.id)}" tabindex="0">
@@ -338,6 +392,7 @@ function openRecord(id) {
   if (!r) return;
   document.querySelectorAll("#list .rec.active").forEach(li => li.classList.remove("active"));
   document.querySelector(`#list li[data-id="${CSS.escape(id)}"]`)?.classList.add("active");
+  if (phone.matches) setView("map");
   if (r.lat != null) {
     const m = marker(r);
     cluster.zoomToShowLayer(m, () => m.openPopup());
@@ -375,7 +430,7 @@ async function placeSearch(q) {
       const res = await fetch(url, { headers: { "Accept": "application/json" } });
       if (!res.ok) throw new Error(res.status);
       const [hit] = await res.json();
-      return hit ? { lat: +hit.lat, lng: +hit.lon, label: q } : null;
+      return hit ? { lat: +hit.lat, lng: +hit.lon, label: q, r: 1000 } : null;
     } catch { await new Promise(r => setTimeout(r, 800)); }
   }
   return null;
@@ -395,11 +450,33 @@ $("searchForm").addEventListener("submit", async (e) => {
       .bindTooltip(q, { permanent: true, direction: "top", offset: [0, -10] }).addTo(map);
     map.flyTo([place.lat, place.lng], 16, { duration: 0.8 });
     render();
+    $("q").blur();
   } else {
     clearNear();
     render();
     if (!shown.length) $("count").textContent = `"${q}" 위치를 찾지 못했어요. 지역을 붙여 보세요 (예: 대구 서문시장).`;
   }
+});
+$("meBtn").addEventListener("click", () => {
+  if (!navigator.geolocation) { $("count").textContent = "이 브라우저는 위치 찾기를 지원하지 않아요."; return; }
+  const btn = $("meBtn"); btn.disabled = true; btn.lastChild.textContent = "위치 찾는 중…";
+  navigator.geolocation.getCurrentPosition(pos => {
+    btn.disabled = false; btn.lastChild.textContent = "내 주변";
+    const { latitude: lat, longitude: lng } = pos.coords;
+    if (!KOREA.contains([lat, lng])) { $("count").textContent = "지금 위치가 한국 밖으로 잡혀요. 시장 이름으로 검색해 보세요."; return; }
+    clearNear();
+    $("q").value = "";
+    NEAR = { lat, lng, label: "내 위치", r: 300 };
+    pin = L.marker([lat, lng], { icon: L.divIcon({ className: "me-pos", iconSize: [14, 14] }), keyboard: false }).addTo(map);
+    map.flyTo([lat, lng], 17, { duration: 0.8 });
+    render();
+    if (phone.matches) setView("list");
+  }, err => {
+    btn.disabled = false; btn.lastChild.textContent = "내 주변";
+    $("count").textContent = err.code === 1
+      ? "위치 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 위치 권한을 허용해 주세요."
+      : "위치를 찾지 못했어요. 잠시 후 다시 눌러 보세요.";
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
 });
 $("nearClear").addEventListener("click", () => { clearNear(); $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
 
@@ -410,6 +487,8 @@ $("fSido").addEventListener("change", () => { fillSgg(); render(); });
 
 // 테마가 바뀌면 마커 색을 다시 칠한다
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { markers.clear(); render(); });
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 Promise.all([fetch("data/records.json").then(r => r.json()), fetch("data/meta.json").then(r => r.json()).catch(() => ({}))])
   .then(([recs, meta]) => {
