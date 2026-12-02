@@ -278,11 +278,15 @@ async function placeSearch(q) {
     q, format: "jsonv2", countrycodes: "kr", limit: "1", "accept-language": "ko",
     viewbox: "124,38.9,132,32.8", bounded: "1"
   });
-  try {
-    const res = await fetch(url, { headers: { "Accept": "application/json" } });
-    const [hit] = await res.json();
-    return hit ? { lat: +hit.lat, lng: +hit.lon, label: q } : null;
-  } catch { return null; }
+  for (let i = 0; i < 2; i++) {  // 지명 검색이 잠깐 실패하면 한 번 더 시도
+    try {
+      const res = await fetch(url, { headers: { "Accept": "application/json" } });
+      if (!res.ok) throw new Error(res.status);
+      const [hit] = await res.json();
+      return hit ? { lat: +hit.lat, lng: +hit.lon, label: q } : null;
+    } catch { await new Promise(r => setTimeout(r, 800)); }
+  }
+  return null;
 }
 
 $("searchForm").addEventListener("submit", async (e) => {
