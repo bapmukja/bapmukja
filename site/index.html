@@ -535,6 +535,17 @@ $("shareBtn").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(url); say("링크를 복사했어요. 단톡방이나 커뮤니티에 붙여 넣어 보세요."); }
   catch (e) { say(url); }
 });
+function goHome(e) {
+  if (e) e.preventDefault();
+  clearNear(); showAll = false; setParam("");
+  $("q").value = ""; $("fSido").value = ""; fillSgg(); $("fPeriod").value = "";
+  ["fOrg", "fHyg", "fExp"].forEach(id => { $(id).checked = true; });
+  if (phone.matches) setView("list");
+  map.closePopup(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 });
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+document.querySelector("h1 .home").addEventListener("click", goHome);
 function say(msg) {
   const t = $("toast"); t.textContent = msg; t.hidden = false;
   clearTimeout(say.t); say.t = setTimeout(() => { t.hidden = true; }, 6000);
