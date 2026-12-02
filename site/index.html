@@ -55,6 +55,7 @@ a { color: inherit; text-underline-offset: 3px }
 /* 머리띠: 간판 */
 .sign { border-bottom: 3px solid var(--rule); padding-block: 14px 12px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap }
 .sign h1 { font: 400 clamp(1.9rem, 4vw, 2.6rem)/1 var(--f-sign); margin: 0; letter-spacing: -.02em }
+.sign h1 .home { color: inherit; text-decoration: none }
 .sign .sub { font-size: .86rem; color: var(--ink-2); line-height: 1.4; max-width: 34ch }
 .sign .sub b { color: var(--ink); font-weight: 500 }
 .sign .about { margin-left: auto; font-size: .86rem; background: none; border: 1.5px solid var(--rule); color: var(--ink); padding: 6px 12px; cursor: pointer; font-family: var(--f-body) }
@@ -219,7 +220,7 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
 <body>
 <header>
   <div class="sign gutter">
-    <h1>먹기 전에 지도</h1>
+    <h1><a href="./" class="home" title="첫 화면으로">먹기 전에 지도</a></h1>
     <span class="stamp" aria-hidden="true">공표 기록</span>
     <p class="sub">식약처·농관원이 공개한 <b>위생</b>·<b>원산지</b> 위반 처분 <span id="updated"></span></p>
     <button class="about share" id="shareBtn" type="button">공유</button>
