@@ -134,13 +134,8 @@ aside { border-left: 3px solid var(--rule); background: var(--paper); display: f
 .board-head h2 { font: 400 1.25rem/1 var(--f-sign); margin: 0 }
 .board-head .count { font-size: .9rem }
 .board-head .nogeo { margin-left: auto; font-size: .78rem; color: var(--ink-2) }
-.near select { margin-left: auto; background: var(--paper); color: var(--ink); border: 0; font: 500 .9rem var(--f-body); padding: 4px 6px }
-.near select + button { margin-left: 0 !important }
-.pickpop { display: grid; gap: 8px; min-width: 190px } .pickpop b { font: 400 1.05rem var(--f-sign) }
-.pickpop .row { display: flex; gap: 6px } .pickpop button { flex: 1; border: 1.5px solid var(--seal); background: #fff; color: var(--seal); font: 700 .9rem var(--f-body); padding: 7px 0; cursor: pointer }
-.pickpop button:hover { background: var(--seal); color: #fff }
 .ring-label { background: var(--seal); color: #fff; font: 700 .8rem var(--f-body); padding: 2px 7px; white-space: nowrap; transform: translate(-50%, -50%); width: max-content }
-.maphint { background: var(--paper); color: var(--ink); border: 1.5px solid var(--rule); padding: 6px 10px; font-size: .82rem; pointer-events: none }
+.map-home { background: var(--ink); color: var(--paper); border: 2px solid var(--paper); font: 700 .95rem var(--f-body); padding: 9px 14px; cursor: pointer; box-shadow: 3px 3px 0 var(--seal) }
 .near { display: flex; align-items: center; gap: 10px; padding: 9px 16px; background: var(--ink); color: var(--paper); font-size: .9rem }
 .near button { margin-left: auto; background: none; border: 1.5px solid var(--paper); color: var(--paper); font: inherit; font-size: .8rem; padding: 3px 9px; cursor: pointer }
 #list { overflow-y: auto; flex: 1; margin: 0; padding: 0; list-style: none }
@@ -276,7 +271,7 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
 <main class="show-list">
   <div id="map" role="region" aria-label="지도"></div>
   <aside>
-    <div class="near" id="near" hidden><span id="nearText"></span><select id="nearR" aria-label="반경"><option value="300">300m</option><option value="500">500m</option><option value="1000">1km</option><option value="3000">3km</option><option value="5000">5km</option></select><button id="nearClear" type="button">전체 보기</button></div>
+    <div class="near" id="near" hidden><span id="nearText"></span><button id="nearClear" type="button">← 처음으로</button></div>
     <div class="board-head" id="boardHead"><h2>적발 기록</h2><span class="count num" id="count">불러오는 중…</span><span class="nogeo" id="nogeo"></span></div>
     <ul id="list"></ul>
   </aside>
@@ -334,28 +329,11 @@ const cluster = L.markerClusterGroup({
 });
 map.addLayer(cluster);
 
-// 지도에서 아무 곳이나 누르면 그 지점 기준 반경으로 본다
-let ring = null, ringLabel = null;
-const hint = L.control({ position: "bottomleft" });
-hint.onAdd = () => L.DomUtil.create("div", "maphint");
-hint.addTo(map);
-document.querySelector(".maphint").textContent = "지도를 누르면 그 지점 주변 기록을 볼 수 있어요";
-map.on("click", (e) => {
-  const { lat, lng } = e.latlng;
-  L.popup({ closeButton: true, className: "pick-pop" }).setLatLng(e.latlng).setContent(
-    `<div class="pickpop"><b>이 지점 주변 보기</b><div class="row">${[300, 1000, 3000].map(r => `<button type="button" data-r="${r}">${km(r)}</button>`).join("")}</div></div>`
-  ).openOn(map);
-  document.querySelectorAll(".pickpop button").forEach(b => b.addEventListener("click", () => {
-    map.closePopup();
-    clearNear(); setParam(""); $("q").value = "";
-    NEAR = { lat, lng, label: "고른 지점", r: +b.dataset.r };
-    pin = L.marker([lat, lng], { icon: L.divIcon({ className: "pin", iconSize: [16, 16] }), keyboard: false }).addTo(map);
-    hint.remove();
-    render();
-    map.flyToBounds(ring.getBounds(), { duration: 0.6 });
-    if (phone.matches) say(`반경 ${km(NEAR.r)} 안 ${shown.length}건. 목록 탭에서 자세히 볼 수 있어요.`);
-  }));
-});
+// 검색·내 주변의 범위를 지도에 그린다 (반경 원 또는 구역 경계)
+let ring = null, ringLabel = null, pinLabel = null;
+// 아무것도 고르지 않은 처음 화면으로 돌아가는 지도 위 버튼
+const homeCtl = L.control({ position: "topright" });
+homeCtl.onAdd = () => { const b = L.DomUtil.create("button", "map-home"); b.type = "button"; b.textContent = "← 처음으로"; L.DomEvent.on(b, "click", (e) => { L.DomEvent.stop(e); goHome(); }); return b; };
 
 const kind = (r) => r.expired ? "exp" : (r.category === "위생·안전" ? "hyg" : "org");
 const color = (r) => css({ hyg: "--blue", org: "--seal", exp: "--void" }[kind(r)]);
@@ -431,6 +409,7 @@ function inNear(r) {
   const d = r.lat != null ? map.distance([r.lat, r.lng], [NEAR.lat, NEAR.lng]) : Infinity;
   r._d = d;
   r._in = false;
+  if (NEAR.area) return r.lat != null && inPoly(r.lat, r.lng, NEAR.poly, 0);
   if (!NEAR.market) return d <= NEAR.r;
   // 시장 검색: 반경 1km를 보여 주되, 시장 안(경계 안 또는 주소·상호에 시장 이름)과 밖을 나눠 표시한다
   r._in = (d <= 2000 && (r.address + " " + r.name).replace(/\s+/g, "").includes(NEAR.market)) ||
@@ -452,6 +431,7 @@ function inPoly(lat, lng, rings, buf) {
   return inside || best <= buf;
 }
 function nearLabel() {
+  if (NEAR.area) return `<b>${esc(NEAR.label)}</b> 안`;
   if (!NEAR.market) return `<b>${esc(NEAR.label)}</b> 반경 ${km(NEAR.r)}`;
   return `<b>${esc(NEAR.label)}</b> 주변 ${km(NEAR.r)}`;
 }
@@ -482,7 +462,7 @@ function render() {
   renderList();
   if (NEAR) {
     $("near").hidden = false;
-    $("nearR").value = String(NEAR.r);
+    if (!NEAR.area) {
     if (!ring) ring = L.circle([NEAR.lat, NEAR.lng], { radius: NEAR.r, color: css("--seal"), weight: 2.5, dashArray: "7 5", fillColor: css("--seal"), fillOpacity: 0.05, interactive: false }).addTo(map);
     else ring.setLatLng([NEAR.lat, NEAR.lng]).setRadius(NEAR.r);
     // 원 위쪽 가장자리에 반경 글씨
@@ -490,9 +470,11 @@ function render() {
     if (!ringLabel) ringLabel = L.marker(top, { interactive: false, keyboard: false, icon: L.divIcon({ className: "ring-label", html: "", iconSize: null }) }).addTo(map);
     ringLabel.setLatLng(top);
     ringLabel.getElement() && (ringLabel.getElement().textContent = "반경 " + km(NEAR.r));
+    }
     $("nearText").innerHTML = `${nearLabel()} · ${shown.length ? shown.length + "건" : "기록 없음"}` +
       (NEAR.market && shown.length ? ` <span class="in-n">시장 안 ${shown.filter(r => r._in).length}건</span>` : "");
   } else $("near").hidden = true;
+  if (browsing()) homeCtl.addTo(map); else homeCtl.remove();
   if (!NEAR && geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
 }
 
@@ -536,7 +518,7 @@ function renderList() {
   if (!browsing()) { ul.innerHTML = intro(); $("count").textContent = ""; $("nogeo").textContent = ""; return; }
   if (!shown.length) {
     ul.innerHTML = NEAR
-      ? `<li class="zero"><strong>${NEAR.market ? "시장 안과 주변 " + km(NEAR.r) : "반경 " + km(NEAR.r) + " 안"} 적발 기록 없음</strong><p>공공기관이 공개한 위생·원산지 위반 처분 가운데 이 근처 기록이 없다는 뜻이에요. 모든 가게가 점검받은 것은 아니에요.</p></li>`
+      ? `<li class="zero"><strong>${NEAR.area ? esc(NEAR.label) + " 안" : NEAR.market ? "시장 안과 주변 " + km(NEAR.r) : "반경 " + km(NEAR.r) + " 안"} 적발 기록 없음</strong><p>공공기관이 공개한 위생·원산지 위반 처분 가운데 이 근처 기록이 없다는 뜻이에요. 모든 가게가 점검받은 것은 아니에요.</p></li>`
       : `<li class="empty">이름이 일치하는 기록이 없어요. 시장이나 동네 이름이라면 <b>위치로 이동</b>을 눌러 보세요.</li>`;
     return;
   }
@@ -598,6 +580,7 @@ function clearNear() {
   NEAR = null;
   if (ring) { map.removeLayer(ring); ring = null; }
   if (ringLabel) { map.removeLayer(ringLabel); ringLabel = null; }
+  if (pinLabel) { map.removeLayer(pinLabel); pinLabel = null; }
   if (pin) { map.removeLayer(pin); pin = null; }
 }
 
@@ -621,12 +604,27 @@ const isArea = h => h.geojson && /Polygon/.test(h.geojson.type) &&
   (h.type === "marketplace" || h.type === "retail" || h.type === "commercial" || /시장/.test(h.name || ""));
 async function placeSearch(q) {
   const market = /시장$/.test(q.replace(/\s+/g, "")) ? q.trim().split(/\s+/).pop() : null;
-  if (!market) {
-    const hits = await nomi(q);
-    const hit = hits && hits[0];
-    return hit ? { lat: +hit.lat, lng: +hit.lon, label: q, r: 1000 } : null;
-  }
   const geo = { polygon_geojson: "1", polygon_threshold: "0.00002" };
+  if (!market) {
+    // 동네·구 이름: 행정구역 경계를 찾아 그 안만 보여 준다. "부평"처럼 줄여 쓰면 구·동·시·군을 붙여 다시 찾는다.
+    const isRegion = h => h.geojson && /Polygon/.test(h.geojson.type) && (h.category === "boundary" || h.category === "place");
+    const base = q.trim();
+    // 자료에 있는 시·군·구 이름과 맞으면 그 이름으로 먼저 찾는다 (요청 수를 줄이려고)
+    const sggs = new Set(ALL.flatMap(r => (r.sigungu || "").split(" ")));
+    const known = /[구시군]$/.test(base) ? [] : ["구", "시", "군"].map(x => base + x).filter(n => sggs.has(n));
+    const tries = [...new Set([...known, base, ...(/동$/.test(base) ? ["1가", "1동"].map(x => base + x)
+      : /[구시군읍면리가]$/.test(base) ? [] : ["동", "읍", "면"].map(x => base + x))])];
+    let first = null;
+    for (const [i, t] of tries.entries()) {
+      if (i) await new Promise(r => setTimeout(r, 1000));   // 지명 검색 서버 이용 규칙: 1초에 한 번
+      const hits = await nomi(t, geo);
+      if (hits && hits.length && !first) first = hits.find(h => h.category === "place" || h.category === "boundary") || null;
+      const reg = hits && hits.find(isRegion);
+      if (reg) return { lat: +reg.lat, lng: +reg.lon, label: reg.name || t, area: true, poly: rings(reg.geojson), r: 0 };
+    }
+    if (!first) { const hits = await nomi(base); first = hits && hits[0]; }
+    return first ? { lat: +first.lat, lng: +first.lon, label: base, r: 1000 } : null;
+  }
   const hits = await nomi(q, geo);
   if (!hits || !hits.length) return null;
   let area = hits.find(isArea);
@@ -653,7 +651,11 @@ $("searchForm").addEventListener("submit", async (e) => {
     NEAR = place;
     if (place.poly) {
       pin = L.polygon(place.poly, { color: "#c8281e", weight: 2.5, fillOpacity: 0.06, dashArray: "6 4", interactive: false })
-        .bindTooltip(place.label, { permanent: true, direction: "center", className: "mk-label" }).addTo(map);
+        .addTo(map);
+      // 이름표는 구역 위쪽 가장자리에 붙여 안의 점을 가리지 않게 한다
+      const nb = pin.getBounds();
+      pinLabel = L.tooltip({ permanent: true, direction: "top", className: "mk-label", interactive: false })
+        .setLatLng([nb.getNorth(), nb.getCenter().lng]).setContent(esc(place.label)).addTo(map);
       map.flyToBounds(pin.getBounds().pad(0.25), { maxZoom: 18, duration: 0.8 });
     } else {
       pin = L.marker([place.lat, place.lng], { icon: L.divIcon({ className: "pin", iconSize: [16, 16] }), keyboard: false })
@@ -729,12 +731,7 @@ $("meBtn").addEventListener("click", () => {
     navigator.geolocation.getCurrentPosition(gotPos, posFail, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   }, { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 });
 });
-$("nearR").addEventListener("change", () => {
-  if (!NEAR) return;
-  NEAR.r = +$("nearR").value; render();
-  map.flyToBounds(ring.getBounds(), { duration: 0.5 });
-});
-$("nearClear").addEventListener("click", () => { setParam(""); clearNear(); showAll = false; $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
+$("nearClear").addEventListener("click", () => goHome());
 
 let t;
 $("q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { if (NEAR) clearNear(); render(); }, 200); });
