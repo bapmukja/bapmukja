@@ -4,143 +4,214 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>먹기 전에 지도</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M16 2a10 10 0 0 0-10 10c0 7.5 10 18 10 18s10-10.5 10-18A10 10 0 0 0 16 2z%22 fill=%22%231f6f5c%22/%3E%3Ccircle cx=%2216%22 cy=%2212%22 r=%224%22 fill=%22white%22/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect x=%223%22 y=%223%22 width=%2226%22 height=%2226%22 rx=%223%22 fill=%22none%22 stroke=%22%23c8281e%22 stroke-width=%223%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-size=%2215%22 font-weight=%22900%22 text-anchor=%22middle%22 fill=%22%23c8281e%22%3E%EC%9C%84%3C/text%3E%3C/svg%3E">
 <meta name="description" content="식품의약품안전처와 국립농산물품질관리원이 공개한 위생·원산지 위반 처분 기록을 지도로 모아 보는 비영리 서비스">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=Gowun+Dodum&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
 <style>
-/* 레이아웃: 위에 검색·필터 띠, 아래 지도(왼쪽)와 목록(오른쪽). 폰에서는 지도 위, 목록 아래. */
+/* 컨셉: 음식점 벽에 붙은 '원산지 표시판'과 단속 '공표문'. 먹색 괘선 위에 인주 빨강·결재 파랑 도장.
+   레이아웃: 간판 같은 머리띠 → 검색·필터 괘선 → 지도(왼쪽) + 표시판 목록(오른쪽). 폰에서는 지도 위, 목록 아래. */
 :root {
-  --bg: #f6f7f5; --panel: #ffffff; --fg: #1d2321; --muted: #5d6763; --line: #dfe3e0;
-  --accent: #1f6f5c; --accent-ink: #ffffff;
-  --hyg: #c2412d; --org: #b7791f; --expired: #8b938f;
-  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  --font-display: "Gowun Dodum", "IBM Plex Sans KR", sans-serif;
+  --paper: #ffffff; --ink: #141414; --ink-2: #4a4a4a; --rule: #141414; --hair: #d9d9d6; --wash: #f2f2ef;
+  --seal: #c8281e; --blue: #1d4fb8; --void: #8c8c88; --on-seal: #ffffff;
+  --f-sign: "Black Han Sans", "IBM Plex Sans KR", "Apple SD Gothic Neo", sans-serif;
+  --f-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --f-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #121615; --panel: #1a201e; --fg: #e6ebe8; --muted: #9aa5a0; --line: #2c3532;
-  --accent: #5fbf9f; --accent-ink: #0d1412; --hyg: #f0745f; --org: #e0a84a; --expired: #6f7874; color-scheme: dark } }
+  --paper: #121212; --ink: #f1f0ec; --ink-2: #b4b3ae; --rule: #f1f0ec; --hair: #343432; --wash: #1c1c1b;
+  --seal: #ff5a4a; --blue: #7aa2ff; --void: #77766f; --on-seal: #121212; color-scheme: dark } }
 :root[data-theme="dark"] {
-  --bg: #121615; --panel: #1a201e; --fg: #e6ebe8; --muted: #9aa5a0; --line: #2c3532;
-  --accent: #5fbf9f; --accent-ink: #0d1412; --hyg: #f0745f; --org: #e0a84a; --expired: #6f7874; color-scheme: dark }
+  --paper: #121212; --ink: #f1f0ec; --ink-2: #b4b3ae; --rule: #f1f0ec; --hair: #343432; --wash: #1c1c1b;
+  --seal: #ff5a4a; --blue: #7aa2ff; --void: #77766f; --on-seal: #121212; color-scheme: dark }
+
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 html, body { height: 100%; margin: 0 }
-body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font-body); display: flex; flex-direction: column }
-a { color: var(--accent) }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
-header { padding-block: 14px 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); border-bottom: 1px solid var(--line); background: var(--panel); display: grid; gap: 10px }
-.brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
-h1 { font: 400 1.6rem/1.1 var(--font-display); margin: 0; letter-spacing: -0.01em }
-.brand p { margin: 0; color: var(--muted); font-size: .88rem }
-.brand button { margin-left: auto }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
-.search { display: flex; gap: 6px; flex: 1 1 260px; min-width: 0 }
-.search input { flex: 1; min-width: 0 }
-.search button { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); white-space: nowrap }
-.near { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: .88rem }
-.near b { font-weight: 600 }
-.near button { margin-left: auto }
-.dist { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums }
-.pin { background: var(--fg); border: 3px solid var(--panel); border-radius: 50%; box-shadow: 0 0 0 2px var(--fg) }
-input, select, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px }
-button { cursor: pointer }
-button.link { background: none; border: none; color: var(--accent); padding: 4px; text-decoration: underline }
-.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer; user-select: none; font-size: .9rem; background: var(--bg) }
-.chip input { margin: 0; accent-color: var(--accent) }
-.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none }
-.dot.hyg { background: var(--hyg) } .dot.org { background: var(--org) } .dot.exp { background: var(--expired) }
-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 400px; min-height: 0 }
-#map { min-height: 300px; background: var(--line) }
-aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; min-width: 0 }
-.count { padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; gap: 8px }
+body { background: var(--paper); color: var(--ink); font: 15px/1.55 var(--f-body); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased }
+a { color: inherit; text-underline-offset: 3px }
+:focus-visible { outline: 2px solid var(--seal); outline-offset: 2px }
+.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; letter-spacing: -.02em }
+
+/* 머리띠: 간판 */
+.sign { border-bottom: 3px solid var(--rule); padding-block: 14px 12px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap }
+.sign h1 { font: 400 clamp(1.9rem, 4vw, 2.6rem)/1 var(--f-sign); margin: 0; letter-spacing: -.02em }
+.sign .sub { font-size: .86rem; color: var(--ink-2); line-height: 1.4; max-width: 34ch }
+.sign .sub b { color: var(--ink); font-weight: 500 }
+.sign .about { margin-left: auto; font-size: .86rem; background: none; border: 1.5px solid var(--rule); color: var(--ink); padding: 6px 12px; cursor: pointer; font-family: var(--f-body) }
+.sign .about:hover { background: var(--ink); color: var(--paper) }
+
+/* 도장 */
+.stamp { display: inline-grid; place-items: center; flex: none; border: 2px solid currentColor; padding: 1px 5px; font: 700 .72rem/1.15 var(--f-body); letter-spacing: .02em; transform: rotate(-4deg); white-space: nowrap }
+.stamp.org { color: var(--seal) } .stamp.hyg { color: var(--blue) } .stamp.exp { color: var(--void); border-style: dashed }
+.sign .stamp { font-size: .8rem; padding: 3px 7px; border-width: 2.5px; color: var(--seal) }
+
+/* 검색·필터 */
+.controls { border-bottom: 1.5px solid var(--rule); padding-block: 10px; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: stretch }
+.search { display: flex; flex: 1 1 320px; min-width: 0; border: 1.5px solid var(--rule) }
+.search input { flex: 1; min-width: 0; border: 0; background: var(--paper); color: var(--ink); font: 500 1rem var(--f-body); padding: 9px 12px }
+.search input::placeholder { color: var(--ink-2); opacity: .8 }
+.search input:focus { outline: none }
+.search:focus-within { box-shadow: 0 0 0 2px var(--seal) }
+.search button { border: 0; border-left: 1.5px solid var(--rule); background: var(--ink); color: var(--paper); font: 500 .92rem var(--f-body); padding: 0 16px; cursor: pointer; white-space: nowrap }
+.search button:disabled { opacity: .6 }
+.toggles { display: flex; flex-wrap: wrap; gap: 6px }
+.tg { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid var(--hair); padding: 6px 10px; cursor: pointer; user-select: none; font-size: .88rem }
+.tg input { position: absolute; opacity: 0; pointer-events: none }
+.tg .box { width: 14px; height: 14px; border: 1.5px solid currentColor; display: grid; place-items: center; flex: none }
+.tg input:checked + .box::after { content: ""; width: 8px; height: 8px; background: currentColor }
+.tg.org { color: var(--seal) } .tg.hyg { color: var(--blue) } .tg.exp { color: var(--void) }
+.tg span:last-child { color: var(--ink) }
+.tg:has(input:checked) { border-color: currentColor }
+.tg:has(input:focus-visible) { outline: 2px solid var(--seal); outline-offset: 2px }
+.selects { display: flex; flex-wrap: wrap; gap: 6px }
+select { font: inherit; font-size: .88rem; color: var(--ink); background: var(--paper); border: 1.5px solid var(--hair); border-radius: 0; padding: 6px 8px; min-width: 0 }
+select:disabled { opacity: .5 }
+
+/* 본문 */
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0 }
+#map { min-height: 300px; background: var(--wash) }
+aside { border-left: 3px solid var(--rule); background: var(--paper); display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+.board-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px 10px; border-bottom: 1.5px solid var(--rule) }
+.board-head h2 { font: 400 1.25rem/1 var(--f-sign); margin: 0 }
+.board-head .count { font-size: .9rem }
+.board-head .nogeo { margin-left: auto; font-size: .78rem; color: var(--ink-2) }
+.near { display: flex; align-items: center; gap: 10px; padding: 9px 16px; background: var(--ink); color: var(--paper); font-size: .9rem }
+.near button { margin-left: auto; background: none; border: 1.5px solid var(--paper); color: var(--paper); font: inherit; font-size: .8rem; padding: 3px 9px; cursor: pointer }
 #list { overflow-y: auto; flex: 1; margin: 0; padding: 0; list-style: none }
-#list li { padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; gap: 3px }
-#list li:hover, #list li.active { background: var(--bg) }
-.row1 { display: flex; gap: 8px; align-items: center; min-width: 0 }
-.row1 strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.tag { font-size: .75rem; padding: 1px 7px; border-radius: 4px; color: #fff; white-space: nowrap; flex: none }
-.tag.hyg { background: var(--hyg) } .tag.org { background: var(--org) } .tag.exp { background: var(--expired) }
-.meta { color: var(--muted); font-size: .84rem; font-variant-numeric: tabular-nums }
-.viol { font-size: .9rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
-.more { padding: 12px 16px; text-align: center }
-.detail h3 { font: 500 1.05rem/1.3 var(--font-body); margin: 0 0 6px }
-.detail dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0; font-size: .86rem }
-.detail dt { color: var(--muted) } .detail dd { margin: 0 }
-.detail .note { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px }
-.cl { background: var(--accent); color: var(--accent-ink); border-radius: 50%; display: grid; place-items: center; font: 700 .8rem var(--font-body); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); font-variant-numeric: tabular-nums }
-.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--fg) }
-.leaflet-popup-content { margin: 12px 14px; max-width: 320px }
-footer { border-top: 1px solid var(--line); background: var(--panel); padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); font-size: .8rem; color: var(--muted) }
-dialog { max-width: min(640px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); padding: 20px 22px }
-dialog::backdrop { background: rgb(0 0 0 / .4) }
-dialog h2 { font: 400 1.3rem var(--font-display); margin: 0 0 8px }
-dialog h3 { font-size: .95rem; margin: 16px 0 4px }
+.rec { padding: 12px 16px 12px; border-bottom: 1px solid var(--hair); cursor: pointer; display: grid; gap: 6px }
+.rec:hover { background: var(--wash) }
+.rec.active { background: var(--wash); box-shadow: inset 4px 0 0 var(--seal) }
+.rec .top { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.rec .name { font-weight: 700; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.rec .date { margin-left: auto; font-size: .8rem; color: var(--ink-2); flex: none }
+.rec.expired .name, .rec.expired .board { opacity: .6 }
+/* 원산지 표시판 한 줄 */
+.board { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: 1.5px solid var(--rule); font-size: .88rem }
+.board .item { padding: 4px 8px; font-weight: 500; border-right: 1.5px solid var(--rule); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.board .orig { padding: 4px 8px; display: flex; gap: 6px; align-items: center; white-space: nowrap }
+.board s { color: var(--ink-2); text-decoration-thickness: 2px; text-decoration-color: var(--seal) }
+.board b { color: var(--seal) }
+.viol { font-size: .88rem; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.meta { font-size: .8rem; color: var(--ink-2) }
+.meta .dist { color: var(--ink); font-weight: 700 }
+.more { padding: 14px 16px; text-align: center }
+.more button { background: var(--paper); color: var(--ink); border: 1.5px solid var(--rule); font: inherit; font-size: .9rem; padding: 7px 16px; cursor: pointer }
+.empty { padding: 28px 16px; color: var(--ink-2) }
+
+/* 지도 위 요소 */
+.cl { background: var(--ink); color: var(--paper); display: grid; place-items: center; font: 500 .78rem var(--f-num); border: 2px solid var(--paper); box-shadow: 0 0 0 1.5px var(--ink) }
+.pin { background: var(--seal); border: 3px solid var(--paper); box-shadow: 0 0 0 2px var(--seal); border-radius: 50% }
+.leaflet-tooltip { font: 700 .85rem var(--f-body); border: 1.5px solid var(--rule); border-radius: 0; background: var(--paper); color: var(--ink); box-shadow: none }
+.leaflet-tooltip-top::before { border-top-color: var(--rule) }
+.leaflet-popup-content-wrapper { background: var(--paper); color: var(--ink); border-radius: 0; border: 2px solid var(--rule); box-shadow: 4px 4px 0 var(--rule) }
+.leaflet-popup-tip { background: var(--paper); border: 2px solid var(--rule) }
+.leaflet-popup-content { margin: 14px 16px; max-width: 330px; font-family: var(--f-body) }
+.leaflet-container a.leaflet-popup-close-button { color: var(--ink) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .leaflet-tile-pane { filter: brightness(.78) saturate(.75) } }
+:root[data-theme="dark"] .leaflet-tile-pane { filter: brightness(.78) saturate(.75) }
+.leaflet-bar a { border-radius: 0 !important; color: var(--ink); background: var(--paper); border-color: var(--rule) }
+.leaflet-bar { border: 1.5px solid var(--rule) !important; border-radius: 0 !important; box-shadow: none !important }
+
+/* 공표문 상세 */
+.notice .kicker { font-size: .72rem; letter-spacing: .12em; color: var(--ink-2) }
+.notice h3 { font: 400 1.3rem/1.2 var(--f-sign); margin: 2px 0 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+.notice .board { margin-bottom: 8px }
+.notice table { border-collapse: collapse; width: 100%; font-size: .84rem }
+.notice th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 4px 10px 4px 0; vertical-align: top; white-space: nowrap; border-top: 1px solid var(--hair) }
+.notice td { padding: 4px 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere }
+.notice .src { margin-top: 8px; font-size: .82rem }
+.notice .fine { margin-top: 8px; padding-top: 8px; border-top: 1.5px solid var(--rule); font-size: .74rem; color: var(--ink-2) }
+
+footer { border-top: 1.5px solid var(--rule); padding-block: 8px; font-size: .76rem; color: var(--ink-2); line-height: 1.5 }
+
+dialog { max-width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); border: 2.5px solid var(--rule); border-radius: 0; background: var(--paper); color: var(--ink); padding: 22px 24px; box-shadow: 6px 6px 0 var(--rule) }
+dialog::backdrop { background: rgb(0 0 0 / .45) }
+dialog h2 { font: 400 1.6rem var(--f-sign); margin: 0 0 10px; display: flex; gap: 10px; align-items: center }
+dialog h3 { font-size: .95rem; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1.5px solid var(--rule) }
 dialog p, dialog li { font-size: .9rem }
-.empty { padding: 24px 16px; color: var(--muted) }
-@media (max-width: 820px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 48vh auto }
-  aside { border-left: none; border-top: 1px solid var(--line) }
+dialog ul { padding-left: 1.1em; margin: 0 }
+dialog li + li { margin-top: 4px }
+dialog .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+dialog .row code { font: 500 .95rem var(--f-num); border: 1.5px solid var(--rule); padding: 4px 8px; user-select: all }
+dialog button { background: var(--ink); color: var(--paper); border: 0; font: inherit; font-size: .88rem; padding: 7px 14px; cursor: pointer }
+
+@media (max-width: 860px) {
+  main { grid-template-columns: 1fr; grid-template-rows: 52vh auto }
+  aside { border-left: none; border-top: 3px solid var(--rule) }
   #list { overflow: visible }
   body { height: auto }
+  .sign .about { margin-left: 0 }
+  .sign { padding-block: 12px 10px; gap: 8px 12px }
+  .sign .sub { max-width: none; flex-basis: 100%; order: 3; font-size: .8rem }
+  .sign .about { order: 2; margin-left: auto; padding: 4px 9px; font-size: .78rem }
+  .toggles, .selects { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1 1 100% }
+  .tg, select { flex: none }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">
+  <div class="sign gutter">
     <h1>먹기 전에 지도</h1>
-    <p>공공기관이 공개한 위생·원산지 위반 처분 기록 <span id="updated"></span></p>
-    <button class="link" id="aboutBtn" type="button">이용 안내 · 정정 요청</button>
+    <span class="stamp" aria-hidden="true">공표 기록</span>
+    <p class="sub">식약처·농관원이 공개한 <b>위생</b>·<b>원산지</b> 위반 처분 <span id="updated"></span></p>
+    <button class="about" id="aboutBtn" type="button">이용 안내 · 정정 요청</button>
   </div>
-  <div class="filters">
+  <div class="controls gutter">
     <form id="searchForm" class="search" role="search">
-      <input type="search" id="q" placeholder="시장·동네·업소명 검색 (예: 광장시장, 망원동, 배추김치)" aria-label="검색" enterkeyhint="search">
+      <input type="search" id="q" placeholder="시장·동네·업소 이름 (예: 광장시장, 망원동, 배추김치)" aria-label="검색" enterkeyhint="search" autocomplete="off">
       <button type="submit" id="goBtn">위치로 이동</button>
     </form>
-    <label class="chip"><input type="checkbox" id="fHyg" checked><span class="dot hyg"></span>위생·안전</label>
-    <label class="chip"><input type="checkbox" id="fOrg" checked><span class="dot org"></span>원산지·표시</label>
-    <select id="fSido" aria-label="시·도"><option value="">전국</option></select>
-    <select id="fSgg" aria-label="시·군·구" disabled><option value="">시·군·구 전체</option></select>
-    <select id="fPeriod" aria-label="처분 시기">
-      <option value="">전체 기간</option><option value="90">최근 3개월</option><option value="180">최근 6개월</option><option value="365">최근 1년</option>
-    </select>
-    <label class="chip"><input type="checkbox" id="fExp" checked><span class="dot exp"></span>공개기한 지난 기록</label>
+    <div class="toggles">
+      <label class="tg org"><input type="checkbox" id="fOrg" checked><span class="box"></span><span>원산지·표시</span></label>
+      <label class="tg hyg"><input type="checkbox" id="fHyg" checked><span class="box"></span><span>위생·안전</span></label>
+      <label class="tg exp"><input type="checkbox" id="fExp" checked><span class="box"></span><span>공개기한 지난 기록</span></label>
+    </div>
+    <div class="selects">
+      <select id="fSido" aria-label="시·도"><option value="">전국</option></select>
+      <select id="fSgg" aria-label="시·군·구" disabled><option value="">시·군·구 전체</option></select>
+      <select id="fPeriod" aria-label="처분 시기">
+        <option value="">전체 기간</option><option value="90">최근 3개월</option><option value="180">최근 6개월</option><option value="365">최근 1년</option>
+      </select>
+    </div>
   </div>
 </header>
 <main>
   <div id="map" role="region" aria-label="지도"></div>
   <aside>
-    <div class="near" id="near" hidden><span id="nearText"></span><button class="link" id="nearClear" type="button">전체 보기</button></div>
-    <div class="count"><span id="count">불러오는 중…</span><span id="nogeo"></span></div>
+    <div class="near" id="near" hidden><span id="nearText"></span><button id="nearClear" type="button">전체 보기</button></div>
+    <div class="board-head"><h2>적발 기록</h2><span class="count num" id="count">불러오는 중…</span><span class="nogeo" id="nogeo"></span></div>
     <ul id="list"></ul>
   </aside>
 </main>
-<footer>
-  출처: <a href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener">식품의약품안전처 식품안전나라</a> 행정처분 공개,
+<footer class="gutter">
+  출처 <a href="https://www.foodsafetykorea.go.kr" target="_blank" rel="noopener">식품의약품안전처 식품안전나라</a> 행정처분 공개 ·
   <a href="https://www.naqs.go.kr/hp/jsp/falsdisp/violatorPublic4NAQS.jsp" target="_blank" rel="noopener">국립농산물품질관리원</a> 원산지 위반 공표.
   공공기관 공개 자료를 옮긴 것으로, 현재 영업 상태나 위생 수준을 뜻하지 않습니다.
 </footer>
 
 <dialog id="about">
-  <h2>이용 안내</h2>
-  <p>이 지도는 식품의약품안전처(식품안전나라)와 국립농산물품질관리원이 법에 따라 공개한 행정처분 기록 가운데 <b>위생·안전</b>과 <b>원산지·표시</b> 위반만 골라 지도에 표시한 비영리 서비스입니다.</p>
+  <h2>이용 안내 <span class="stamp" aria-hidden="true">비영리</span></h2>
+  <p>식품의약품안전처(식품안전나라)와 국립농산물품질관리원이 법에 따라 공개한 행정처분 기록 가운데 <b>위생·안전</b>과 <b>원산지·표시</b> 위반만 골라 지도에 옮겼습니다.</p>
   <h3>꼭 알아두세요</h3>
   <ul>
-    <li>표시된 내용은 처분 당시의 기록입니다. 업소는 이후 시정했을 수 있고, 현재의 위생 상태나 영업 여부를 뜻하지 않습니다.</li>
-    <li>처분기관이 공개한 문구를 그대로 옮겼으며, 이 서비스의 평가나 의견을 더하지 않습니다.</li>
-    <li>각 기록에 처분기관과 원본 출처를 함께 적었습니다. 정확한 내용은 원본에서 확인해 주세요.</li>
-    <li>대표자 이름, 전화번호 같은 개인정보는 표시하지 않습니다.</li>
-    <li>공식 공개기한이 지난 기록은 회색으로 구분해 표시합니다. 이런 기록은 원 공개처에서는 더 이상 볼 수 없을 수 있습니다.</li>
-    <li>폐업 정리 같은 단순 행정 처분, 청소년 주류 제공·영업장 외 영업 등 위생·원산지와 무관한 처분은 싣지 않습니다.</li>
+    <li>처분 당시의 기록입니다. 업소는 이후 시정했을 수 있고, 현재의 위생 상태나 영업 여부를 뜻하지 않습니다.</li>
+    <li>처분기관이 공개한 문구를 그대로 옮겼으며, 평가나 의견을 더하지 않습니다.</li>
+    <li>모든 기록에 처분기관과 원본 출처를 적었습니다. 정확한 내용은 원본에서 확인해 주세요.</li>
+    <li>대표자 이름, 전화번호 같은 개인정보는 싣지 않고, 개인·노점상 이름은 가립니다.</li>
+    <li>공식 공개기한이 지난 기록은 점선 도장과 흐린 글씨로 구분합니다. 원 공개처에서는 더 이상 볼 수 없을 수 있습니다.</li>
+    <li>폐업 정리 같은 단순 행정 처분, 위생·원산지와 무관한 처분은 싣지 않습니다.</li>
   </ul>
   <h3>정정·삭제 요청</h3>
-  <p>업소 관계자이시거나 잘못된 내용을 발견하셨다면 아래로 알려 주세요. 처분 취소·변경 사실이 확인되거나 다른 업소로 잘못 표시된 경우 지체 없이 수정하거나 삭제합니다. 처리 결과는 회신드립니다.</p>
-  <p id="contact"><b>연락처:</b> <span id="contactValue">준비 중</span> <button class="link" id="copyContact" type="button" hidden>복사</button></p>
-  <form method="dialog"><button type="submit">닫기</button></form>
+  <p>업소 관계자이시거나 잘못된 내용을 발견하셨다면 알려 주세요. 처분 취소·변경이 확인되거나 다른 업소로 잘못 표시된 경우 바로 수정하거나 삭제하고, 처리 결과를 회신드립니다.</p>
+  <p class="row"><code id="contactValue">준비 중</code> <button id="copyContact" type="button" hidden>주소 복사</button></p>
+  <form method="dialog" style="margin-top:16px"><button type="submit">닫기</button></form>
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -154,7 +225,7 @@ const PAGE = 60;
 let ALL = [], shown = [], limit = PAGE, markers = new Map();
 
 if (CONTACT) { $("contactValue").textContent = CONTACT; $("copyContact").hidden = false; }
-$("copyContact").onclick = () => navigator.clipboard?.writeText(CONTACT).catch(() => {});
+$("copyContact").onclick = () => navigator.clipboard?.writeText(CONTACT).then(() => { $("copyContact").textContent = "복사했어요"; }).catch(() => {});
 $("aboutBtn").onclick = () => $("about").showModal();
 
 // 한국 밖은 보여주지 않는다 (지도 타일을 불필요하게 받지 않도록)
@@ -166,32 +237,51 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 const cluster = L.markerClusterGroup({
   showCoverageOnHover: false, maxClusterRadius: 45,
   iconCreateFunction: (c) => {
-    const n = c.getChildCount(), size = n < 10 ? 30 : n < 100 ? 36 : 44;
+    const n = c.getChildCount(), size = n < 10 ? 26 : n < 100 ? 32 : 40;
     return L.divIcon({ html: `<span>${n}</span>`, className: "cl", iconSize: [size, size] });
   }
 });
 map.addLayer(cluster);
 
 const kind = (r) => r.expired ? "exp" : (r.category === "위생·안전" ? "hyg" : "org");
-const color = (r) => css({ hyg: "--hyg", org: "--org", exp: "--expired" }[kind(r)]);
-const tag = (r) => `<span class="tag ${r.category === "위생·안전" ? "hyg" : "org"}">${esc(r.category)}</span>` + (r.expired ? ` <span class="tag exp">공개기한 만료</span>` : "");
+const color = (r) => css({ hyg: "--blue", org: "--seal", exp: "--void" }[kind(r)]);
+const stamp = (r) => `<span class="stamp ${r.category === "위생·안전" ? "hyg" : "org"}">${r.category === "위생·안전" ? "위생" : "원산지"}</span>` + (r.expired ? `<span class="stamp exp">기한 만료</span>` : "");
+const dot = (d) => (d || "").replaceAll("-", ".");
+
+// "중국산 배추김치를 국내산으로 거짓표시" → 실제 중국산, 표시 국내산
+const ORIGIN = /([가-힣A-Za-z·\/]+산)\s*(?:[^,]{0,25}?)(?:을|를)\s*["“‘']?([가-힣A-Za-z·\/]+산)(?:으로|로)/;
+function origin(r) {
+  if (r.category !== "원산지·표시") return null;
+  const v = r.violation || "";
+  const m = v.match(ORIGIN);
+  if (m && m[1] !== m[2]) return { real: m[1], shown: m[2] };
+  // "중국산 배추김치를 사용하면서 '배추: 국내산' 표시"
+  const u = v.match(/([가-힣A-Za-z·\/]+산)\s*[^,]{0,25}?(?:을|를)\s*사용하면서[^가-힣]*[^,]{0,40}?(국내산|국산)/);
+  return u && u[1] !== u[2] && !/^(국내산|국산)$/.test(u[1]) ? { real: u[1], shown: "국내산" } : null;
+}
+function board(r) {
+  const o = r._o;
+  if (!o) return "";
+  const item = r.item || "품목";
+  return `<div class="board"><span class="item">${esc(item)}</span><span class="orig"><s>${esc(o.shown)}</s><span aria-hidden="true">→</span><b>${esc(o.real)}</b></span></div>`;
+}
 
 function detail(r) {
   const rows = [
     ["업종", r.industry], ["주소", r.address], ["위반 품목", r.item], ["위반 내용", r.violation],
-    ["위반일", r.violationDate], ["처분일", r.decisionDate], ["처분 내용", r.disposition],
-    ["근거 법령", r.law], ["처분기관", r.agency], ["공개기한", r.publicUntil], ["정정 사유", r.correction]
+    ["위반일", dot(r.violationDate)], ["처분일", dot(r.decisionDate)], ["처분 내용", r.disposition],
+    ["근거 법령", r.law], ["처분기관", r.agency], ["공개기한", dot(r.publicUntil)], ["정정 사유", r.correction]
   ].filter(([, v]) => v);
-  return `<div class="detail"><h3>${esc(r.name)}</h3>${tag(r)}
-    <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-    <div>출처: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.source)}</a></div>
-    <div class="note">공공기관 공개 기록을 옮긴 것으로, 현재 영업 상태나 위생 수준을 뜻하지 않습니다.${r.expired ? " 공식 공개기한이 지난 기록입니다." : ""}</div></div>`;
+  return `<div class="notice"><div class="kicker">행정처분 공표 기록</div><h3>${esc(r.name)} ${stamp(r)}</h3>${board(r)}
+    <table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
+    <div class="src">출처 <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.source)}</a></div>
+    <div class="fine">공공기관 공개 기록을 옮긴 것으로, 현재 영업 상태나 위생 수준을 뜻하지 않습니다.${r.expired ? " 공식 공개기한이 지난 기록입니다." : ""}</div></div>`;
 }
 
 function marker(r) {
   if (markers.has(r.id)) return markers.get(r.id);
-  const m = L.circleMarker([r.lat, r.lng], { radius: 7, weight: 1.5, color: "#fff", fillColor: color(r), fillOpacity: .9 });
-  m.bindPopup(() => detail(r), { maxWidth: 340 });
+  const m = L.circleMarker([r.lat, r.lng], { radius: 7, weight: 2, color: css("--paper"), fillColor: color(r), fillOpacity: 1 });
+  m.bindPopup(() => detail(r), { maxWidth: 350 });
   markers.set(r.id, m);
   return m;
 }
@@ -221,11 +311,11 @@ function render() {
   const geo = shown.filter(r => r.lat != null);
   cluster.addLayers(geo.map(marker));
   $("count").textContent = `${shown.length.toLocaleString()}건`;
-  $("nogeo").textContent = shown.length - geo.length ? `지도 위치 없음 ${shown.length - geo.length}건` : "";
+  $("nogeo").textContent = shown.length - geo.length ? `위치 없음 ${shown.length - geo.length}건` : "";
   renderList();
   if (NEAR) {
     $("near").hidden = false;
-    $("nearText").innerHTML = `<b>${esc(NEAR.label)}</b> 주변 1km · ${shown.length ? shown.length + "건" : "공개된 적발 기록 없음"}`;
+    $("nearText").innerHTML = `<b>${esc(NEAR.label)}</b> 반경 1km · ${shown.length ? shown.length + "건" : "공개된 적발 기록 없음"}`;
   } else $("near").hidden = true;
   if (!NEAR && geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
 }
@@ -233,24 +323,26 @@ function render() {
 function renderList() {
   const ul = $("list");
   if (!shown.length) { ul.innerHTML = `<li class="empty">${NEAR ? "이 주변 1km 안에는 공개된 위생·원산지 적발 기록이 없어요." : "이름이 일치하는 기록이 없어요. 시장이나 동네 이름이라면 <b>위치로 이동</b>을 눌러 보세요."}</li>`; return; }
-  ul.innerHTML = shown.slice(0, limit).map(r => `
-    <li data-id="${esc(r.id)}" tabindex="0">
-      <div class="row1"><span class="dot ${kind(r)}"></span><strong>${esc(r.name)}</strong></div>
-      <div class="viol">${esc(r.item ? r.item + " · " : "")}${esc(r.violation)}</div>
-      <div class="meta">${NEAR ? `<span class="dist">${r._d < 1000 ? Math.round(r._d) + "m" : (r._d / 1000).toFixed(1) + "km"}</span> · ` : ""}${esc(r.decisionDate || "")} · ${esc(r.sido)} ${esc(r.sigungu)} · ${esc(r.disposition)}</div>
-    </li>`).join("") + (shown.length > limit ? `<li class="more"><button type="button" id="moreBtn">더 보기 (${(shown.length - limit).toLocaleString()}건 남음)</button></li>` : "");
+  ul.innerHTML = shown.slice(0, limit).map(r => {
+    const dist = NEAR ? `<span class="dist num">${r._d < 1000 ? Math.round(r._d) + "m" : (r._d / 1000).toFixed(1) + "km"}</span> · ` : "";
+    return `<li class="rec${r.expired ? " expired" : ""}" data-id="${esc(r.id)}" tabindex="0">
+      <div class="top">${stamp(r)}<span class="name">${esc(r.name)}</span><span class="date num">${dot(r.decisionDate)}</span></div>
+      ${r._o ? board(r) : `<div class="viol">${esc(r.item ? r.item + " · " : "")}${esc(r.violation)}</div>`}
+      <div class="meta">${dist}${esc(r.sido)} ${esc(r.sigungu)} · ${esc(r.disposition)}</div>
+    </li>`;
+  }).join("") + (shown.length > limit ? `<li class="more"><button type="button" id="moreBtn">더 보기 · ${(shown.length - limit).toLocaleString()}건 남음</button></li>` : "");
 }
 
 function openRecord(id) {
   const r = ALL.find(x => x.id === id);
   if (!r) return;
-  document.querySelectorAll("#list li.active").forEach(li => li.classList.remove("active"));
+  document.querySelectorAll("#list .rec.active").forEach(li => li.classList.remove("active"));
   document.querySelector(`#list li[data-id="${CSS.escape(id)}"]`)?.classList.add("active");
   if (r.lat != null) {
     const m = marker(r);
     cluster.zoomToShowLayer(m, () => m.openPopup());
   } else {
-    L.popup({ maxWidth: 340 }).setLatLng(map.getCenter()).setContent(detail(r) + `<div class="note">주소를 지도 위치로 바꾸지 못한 기록입니다.</div>`).openOn(map);
+    L.popup({ maxWidth: 350 }).setLatLng(map.getCenter()).setContent(detail(r) + `<div class="fine">주소를 지도 위치로 바꾸지 못한 기록입니다.</div>`).openOn(map);
   }
 }
 
@@ -299,14 +391,14 @@ $("searchForm").addEventListener("submit", async (e) => {
   if (place) {
     clearNear();
     NEAR = place;
-    pin = L.marker([place.lat, place.lng], { icon: L.divIcon({ className: "pin", iconSize: [14, 14] }), keyboard: false })
-      .bindTooltip(q, { permanent: true, direction: "top", offset: [0, -8] }).addTo(map);
+    pin = L.marker([place.lat, place.lng], { icon: L.divIcon({ className: "pin", iconSize: [16, 16] }), keyboard: false })
+      .bindTooltip(q, { permanent: true, direction: "top", offset: [0, -10] }).addTo(map);
     map.flyTo([place.lat, place.lng], 16, { duration: 0.8 });
     render();
   } else {
     clearNear();
     render();
-    if (!shown.length) $("count").textContent = `"${q}"을(를) 찾지 못했어요. 시장 이름에 지역을 붙여 보세요 (예: 대구 서문시장).`;
+    if (!shown.length) $("count").textContent = `"${q}" 위치를 찾지 못했어요. 지역을 붙여 보세요 (예: 대구 서문시장).`;
   }
 });
 $("nearClear").addEventListener("click", () => { clearNear(); $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
@@ -316,10 +408,14 @@ $("q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => {
 ["fHyg", "fOrg", "fExp", "fPeriod", "fSgg"].forEach(id => $(id).addEventListener("change", render));
 $("fSido").addEventListener("change", () => { fillSgg(); render(); });
 
+// 테마가 바뀌면 마커 색을 다시 칠한다
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { markers.clear(); render(); });
+
 Promise.all([fetch("data/records.json").then(r => r.json()), fetch("data/meta.json").then(r => r.json()).catch(() => ({}))])
   .then(([recs, meta]) => {
-    ALL = recs.map(r => ({ ...r, _q: [r.name, r.address, r.item, r.violation, r.industry].join(" ").toLowerCase() }));
-    if (meta.updated) $("updated").textContent = `· ${meta.updated} 기준`;
+    ALL = recs.map(r => ({ ...r, _o: null, _q: [r.name, r.address, r.item, r.violation, r.industry].join(" ").toLowerCase() }));
+    ALL.forEach(r => { r._o = origin(r); });
+    if (meta.updated) $("updated").innerHTML = `· <span class="num">${dot(meta.updated)}</span> 기준`;
     const sidos = [...new Set(ALL.map(r => r.sido).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
     $("fSido").insertAdjacentHTML("beforeend", sidos.map(s => `<option>${esc(s)}</option>`).join(""));
     render();
