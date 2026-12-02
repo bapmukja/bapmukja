@@ -33,6 +33,7 @@
 
 * { box-sizing: border-box }
 [hidden] { display: none !important }
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2000; width: min(92vw, 440px); background: var(--ink); color: var(--paper); padding: 12px 14px; font-size: .95rem; line-height: 1.45; box-shadow: 4px 4px 0 var(--seal) }
 html, body { height: 100%; margin: 0 }
 body { background: var(--paper); color: var(--ink); font: 15px/1.55 var(--f-body); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased }
 a { color: inherit; text-underline-offset: 3px }
@@ -506,26 +507,44 @@ $("searchForm").addEventListener("submit", async (e) => {
     if (!shown.length) $("count").textContent = `"${q}" 위치를 찾지 못했어요. 지역을 붙여 보세요 (예: 대구 서문시장).`;
   }
 });
+function say(msg) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(say.t); say.t = setTimeout(() => { t.hidden = true; }, 6000);
+}
+function locating(on) {
+  document.querySelectorAll("#meBtn, button[data-act=me]").forEach(b => {
+    b.disabled = on;
+    if (!b.dataset.label) b.dataset.label = b.lastChild.textContent;
+    b.lastChild.textContent = on ? "위치 찾는 중…" : b.dataset.label;
+  });
+}
+function gotPos(pos) {
+  locating(false);
+  const { latitude: lat, longitude: lng } = pos.coords;
+  if (!KOREA.contains([lat, lng])) { say("지금 위치가 한국 밖으로 잡혀요. 시장 이름으로 검색해 보세요."); return; }
+  clearNear();
+  $("q").value = "";
+  NEAR = { lat, lng, label: "내 위치", r: 300 };
+  pin = L.marker([lat, lng], { icon: L.divIcon({ className: "me-pos", iconSize: [14, 14] }), keyboard: false }).addTo(map);
+  map.flyTo([lat, lng], 17, { duration: 0.8 });
+  render();
+  if (phone.matches) setView("list");
+}
+function posFail(err) {
+  locating(false);
+  say(err.code === 1
+    ? "위치 권한이 꺼져 있어요. 휴대폰 설정과 브라우저에서 이 사이트의 위치 권한을 허용해 주세요. 카카오톡 안에서 열었다면 Safari나 Chrome으로 열어 보세요."
+    : "위치를 찾지 못했어요. 잠시 후 다시 누르거나 시장 이름으로 검색해 보세요.");
+}
 $("meBtn").addEventListener("click", () => {
-  if (!navigator.geolocation) { $("count").textContent = "이 브라우저는 위치 찾기를 지원하지 않아요."; return; }
-  const btn = $("meBtn"); btn.disabled = true; btn.lastChild.textContent = "위치 찾는 중…";
-  navigator.geolocation.getCurrentPosition(pos => {
-    btn.disabled = false; btn.lastChild.textContent = "내 주변";
-    const { latitude: lat, longitude: lng } = pos.coords;
-    if (!KOREA.contains([lat, lng])) { $("count").textContent = "지금 위치가 한국 밖으로 잡혀요. 시장 이름으로 검색해 보세요."; return; }
-    clearNear();
-    $("q").value = "";
-    NEAR = { lat, lng, label: "내 위치", r: 300 };
-    pin = L.marker([lat, lng], { icon: L.divIcon({ className: "me-pos", iconSize: [14, 14] }), keyboard: false }).addTo(map);
-    map.flyTo([lat, lng], 17, { duration: 0.8 });
-    render();
-    if (phone.matches) setView("list");
-  }, err => {
-    btn.disabled = false; btn.lastChild.textContent = "내 주변";
-    $("count").textContent = err.code === 1
-      ? "위치 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 위치 권한을 허용해 주세요."
-      : "위치를 찾지 못했어요. 잠시 후 다시 눌러 보세요.";
-  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+  if (!navigator.geolocation) { say("이 브라우저는 위치 찾기를 지원하지 않아요. 시장 이름으로 검색해 보세요."); return; }
+  if (!window.isSecureContext) { say("보안 연결(https)에서만 위치를 쓸 수 있어요."); return; }
+  locating(true);
+  // 1차: 빠른 위치(와이파이·기지국, 최근 값 재사용). 실패하면 2차로 GPS를 기다린다.
+  navigator.geolocation.getCurrentPosition(gotPos, err => {
+    if (err.code === 1) return posFail(err);
+    navigator.geolocation.getCurrentPosition(gotPos, posFail, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  }, { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 });
 });
 $("nearClear").addEventListener("click", () => { clearNear(); showAll = false; $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
 
@@ -550,5 +569,6 @@ Promise.all([fetch("data/records.json").then(r => r.json()), fetch("data/meta.js
   })
   .catch(() => { $("count").textContent = "자료를 불러오지 못했어요. 잠시 후 새로고침해 주세요."; });
 </script>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
