@@ -9,3 +9,4 @@ python3 fetch_naqs.py || echo "::warning::농관원 자료를 받지 못했습�
 python3 process.py
 python3 geocode.py || echo "::warning::좌표 변환 일부 실패"
 python3 process.py
+python3 pages.py || echo "::warning::지역 페이지 생성 실패"
