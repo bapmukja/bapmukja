@@ -105,6 +105,14 @@ select:disabled { opacity: .5 }
 .intro h4 { margin: 0 0 8px; font-size: .78rem; letter-spacing: .08em; color: var(--ink-2); font-weight: 500 }
 .picks { display: flex; flex-wrap: wrap; gap: 6px }
 .pick { border: 1.5px solid var(--rule); background: var(--paper); color: var(--ink); font: 500 .92rem var(--f-body); padding: 7px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline }
+.meatbox { border: 2px solid var(--rule); padding: 14px; display: grid; gap: 10px; background: var(--wash) }
+.meatbox h4 { margin: 0 }
+.meatbtn { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; border: 2px solid var(--seal); background: var(--paper); color: var(--seal); padding: 12px 14px; cursor: pointer; font-family: var(--f-body) }
+.meatbtn b { font: 400 1.25rem/1 var(--f-sign) } .meatbtn .num { font-size: 1.3rem; margin-right: 2px }
+.meatbtn:hover { background: var(--seal); color: #fff }
+.meatbox .hint { margin: 0; font-size: .84rem; color: var(--ink-2); line-height: 1.5 } .meatbox .hint b { color: var(--seal) }
+.tags { display: flex; gap: 6px; margin: 4px 0 2px } .tag { font-size: .74rem; font-weight: 700; border: 1.5px solid var(--ink); padding: 1px 6px; color: var(--ink) }
+.tag.hot { border-color: var(--seal); background: var(--seal); color: #fff }
 .pick:hover { background: var(--ink); color: var(--paper) }
 .pick .num { font-size: .78rem; opacity: .75 }
 .tally { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1.5px solid var(--rule) }
@@ -239,6 +247,9 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
       <label class="tg exp"><input type="checkbox" id="fExp" checked><span class="box"></span><span>공개기한 지난 기록</span></label>
     </div>
     <div class="selects">
+      <select id="fKind" aria-label="업종">
+        <option value="">전체 업종</option><option value="butcher">정육점·축산물 판매</option><option value="meat">고기 위반 (음식점 포함)</option><option value="hanwoo">한우 둔갑</option>
+      </select>
       <select id="fSido" aria-label="시·도"><option value="">전국</option></select>
       <select id="fSgg" aria-label="시·군·구" disabled><option value="">시·군·구 전체</option></select>
       <select id="fPeriod" aria-label="처분 시기">
@@ -317,6 +328,12 @@ const color = (r) => css({ hyg: "--blue", org: "--seal", exp: "--void" }[kind(r)
 const stamp = (r) => `<span class="stamp ${r.category === "위생·안전" ? "hyg" : "org"}">${r.category === "위생·안전" ? "위생" : "원산지"}</span>` + (r.expired ? `<span class="stamp exp">기한 만료</span>` : "");
 const dot = (d) => (d || "").replaceAll("-", ".");
 
+// 정육점·고기: 업종과 상호로 정육점을, 품목·위반 내용으로 고기 위반을, 한우 둔갑(육우·젖소·수입을 한우로)을 가린다
+const MEAT = /쇠고기|소고기|한우|육우|돼지|돈육|삼겹|목살|목심|갈비|항정|등심|안심|닭|오리|양고기|염소|곱창|막창|족발|정육|식육|축산/;
+const isButcher = r => !/알가공/.test(r.industry) && (/축산물|식육/.test(r.industry) ||
+  (/정육|축산|미트|식육/.test(r.name) && !/식품접객|음식점|급식|휴게/.test(r.industry)));
+const isHanwoo = r => (/한우/.test(r.violation) && /육우|젖소|수입|외국|호주|미국|캐나다|뉴질랜드|칠레|멕시코|혼동/.test(r.violation)) || /축종|식육의?\s?종류/.test(r.violation);
+const BUTCHER_Q = /^(정육점?|정육점만|축산|고기집?)$/;
 // "중국산 배추김치를 국내산으로 거짓표시" → 실제 중국산, 표시 국내산
 const ORIGIN = /([가-힣A-Za-z·\/]+산)\s*(?:[^,]{0,25}?)(?:을|를)\s*["“‘']?([가-힣A-Za-z·\/]+산)(?:으로|로)/;
 function origin(r) {
@@ -341,7 +358,7 @@ function detail(r) {
     ["위반일", dot(r.violationDate)], ["처분일", dot(r.decisionDate)], ["처분 내용", r.disposition],
     ["근거 법령", r.law], ["처분기관", r.agency], ["공개기한", dot(r.publicUntil)], ["정정 사유", r.correction]
   ].filter(([, v]) => v);
-  return `<div class="notice"><div class="kicker">행정처분 공표 기록</div><h3>${esc(r.name)} ${stamp(r)}</h3>${board(r)}
+  return `<div class="notice"><div class="kicker">행정처분 공표 기록</div><h3>${esc(r.name)} ${stamp(r)}</h3>${r._b || r._h ? `<div class="tags">${r._b ? `<span class="tag">정육점</span>` : ""}${r._h ? `<span class="tag hot">한우 둔갑</span>` : ""}</div>` : ""}${board(r)}
     <table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
     <div class="src">출처 <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">${esc(r.source)}</a></div>
     <div class="fine">공공기관 공개 기록을 옮긴 것으로, 현재 영업 상태나 위생 수준을 뜻하지 않습니다.${r.expired ? " 공식 공개기한이 지난 기록입니다." : ""}</div></div>`;
@@ -359,7 +376,7 @@ function marker(r) {
 let NEAR = null, pin = null, showAll = false;
 const ITEMS = [["배추김치", "김치"], ["돼지고기", "돼지"], ["쇠고기", "쇠고기|소고기"], ["고춧가루", "고춧가루|고추가루"], ["두부", "두부"], ["쌀", "쌀"], ["닭고기", "닭"], ["오리고기", "오리"]];
 const MARKETS = ["광장시장", "망원시장", "남대문시장", "자갈치시장", "대구 서문시장"];
-const browsing = () => NEAR || showAll || $("q").value.trim() || $("fSido").value || $("fPeriod").value;
+const browsing = () => NEAR || showAll || $("q").value.trim() || $("fSido").value || $("fPeriod").value || $("fKind").value;
 const phone = matchMedia("(max-width: 860px)");
 const km = (m) => m < 1000 ? `${m}m` : `${m / 1000}km`;
 
@@ -406,10 +423,11 @@ function filtered() {
   const q = NEAR ? "" : $("q").value.trim().toLowerCase();
   const terms = q ? q.split(/\s+/) : [];
   const hyg = $("fHyg").checked, org = $("fOrg").checked, exp = $("fExp").checked;
-  const sido = $("fSido").value, sgg = $("fSgg").value, days = +$("fPeriod").value;
+  const sido = $("fSido").value, sgg = $("fSgg").value, days = +$("fPeriod").value, kind = $("fKind").value;
   const since = days ? new Date(Date.now() - days * 864e5).toISOString().slice(0, 10) : "";
   return ALL.filter(r =>
     (r.category === "위생·안전" ? hyg : org) && (exp || !r.expired) &&
+    (!kind || (kind === "butcher" ? r._b : kind === "hanwoo" ? r._h : r._m)) &&
     (!sido || r.sido === sido) && (!sgg || r.sigungu === sgg) &&
     (!since || (r.decisionDate || "") >= since) &&
     terms.every(t => r._q.includes(t)) &&
@@ -433,6 +451,19 @@ function render() {
   if (!NEAR && geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
 }
 
+function butcherBox() {
+  const b = ALL.filter(r => r._b), m = ALL.filter(r => r._m), h = ALL.filter(r => r._h).length;
+  const pork = m.filter(r => /돼지|돈육|삼겹|목살|목심|항정/.test(r.item + r.violation) && r._o && /국내산|국산/.test(r._o.shown)).length;
+  const shops = new Set(b.map(r => r.name + r.address)).size;
+  return `<div class="meatbox"><h4>고기 살 때</h4>
+    <button type="button" class="meatbtn" data-kind="butcher"><b>정육점 적발 기록</b><span><span class="num">${shops}</span>곳</span></button>
+    <div class="picks">
+      <button type="button" class="pick" data-kind="meat">고기 위반 전체 (음식점 포함) <span class="num">${m.length}</span></button>
+      ${h ? `<button type="button" class="pick" data-kind="hanwoo">한우 둔갑 <span class="num">${h}</span></button>` : ""}
+    </div>
+    <p class="hint">수입 돼지고기를 국내산으로 속인 기록이 <b class="num">${pork}</b>건으로 가장 흔해요. 정육점에 가기 전, 시장 이름이나 내 주변과 함께 확인해 보세요.</p>
+  </div>`;
+}
 function intro() {
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const recent = ALL.filter(r => (r.decisionDate || "") >= since).length;
@@ -442,6 +473,7 @@ function intro() {
   return `<li class="intro">
     <div><h3>어디를 확인할까요?</h3><p class="lead">시장에 있다면 <b>내 주변</b>을, 가기 전이라면 시장 이름을 검색해 보세요.</p></div>
     <button type="button" class="me" data-act="me"><span class="me-dot" aria-hidden="true"></span>내 주변 300m 확인</button>
+    ${butcherBox()}
     <div><h4>시장 바로가기</h4><div class="picks">${MARKETS.map(m => `<button type="button" class="pick" data-market="${esc(m)}">${esc(m)}</button>`).join("")}</div></div>
     <div><h4>많이 적발된 품목</h4><div class="picks">${items.map(([l, n, kw]) => `<button type="button" class="pick" data-item="${esc(kw)}">${esc(l)} <span class="num">${n}</span></button>`).join("")}</div></div>
     <div class="tally">
@@ -468,6 +500,7 @@ function renderList() {
     return `<li class="rec${r.expired ? " expired" : ""}" data-id="${esc(r.id)}" tabindex="0">
       <div class="top">${stamp(r)}<span class="name">${esc(r.name)}</span><span class="date num">${dot(r.decisionDate)}</span></div>
       ${r._o ? board(r) : `<div class="viol">${esc(r.item ? r.item + " · " : "")}${esc(r.violation)}</div>`}
+      ${(r._b && $("fKind").value !== "butcher") || r._h ? `<div class="tags">${r._b && $("fKind").value !== "butcher" ? `<span class="tag">정육점</span>` : ""}${r._h ? `<span class="tag hot">한우 둔갑</span>` : ""}</div>` : ""}
       <div class="meta">${dist}${esc(r.sido)} ${esc(r.sigungu)} · ${esc(r.disposition)}</div>
     </li>`;
   }).join("") + (shown.length > limit ? `<li class="more"><button type="button" id="moreBtn">더 보기 · ${(shown.length - limit).toLocaleString()}건 남음</button></li>` : "");
@@ -489,10 +522,11 @@ function openRecord(id) {
 
 $("list").addEventListener("click", e => {
   if (e.target.id === "moreBtn") { limit += PAGE; renderList(); return; }
-  const b = e.target.closest("button[data-act], button[data-market], button[data-item]");
+  const b = e.target.closest("button[data-act], button[data-market], button[data-item], button[data-kind]");
   if (b) {
     if (b.dataset.act === "me") $("meBtn").click();
     else if (b.dataset.act === "all") { showAll = true; render(); }
+    else if (b.dataset.kind) { $("fKind").value = b.dataset.kind; render(); }
     else if (b.dataset.market) { $("q").value = b.dataset.market; $("searchForm").requestSubmit(); }
     else if (b.dataset.item) { $("q").value = b.dataset.item; render(); }
     return;
@@ -557,6 +591,7 @@ $("searchForm").addEventListener("submit", async (e) => {
   const q = $("q").value.trim();
   setParam(q);
   if (!q) { clearNear(); render(); return; }
+  if (BUTCHER_Q.test(q.replace(/\s+/g, ""))) { $("q").value = ""; $("fKind").value = "butcher"; setParam(""); render(); $("q").blur(); return; }
   $("goBtn").disabled = true; $("goBtn").textContent = "찾는 중…";
   const place = await placeSearch(q);
   $("goBtn").disabled = false; $("goBtn").textContent = "위치로 이동";
@@ -594,7 +629,7 @@ $("shareBtn").addEventListener("click", async () => {
 function goHome(e) {
   if (e) e.preventDefault();
   clearNear(); showAll = false; setParam("");
-  $("q").value = ""; $("fSido").value = ""; fillSgg(); $("fPeriod").value = "";
+  $("q").value = ""; $("fSido").value = ""; fillSgg(); $("fPeriod").value = ""; $("fKind").value = "";
   ["fOrg", "fHyg", "fExp"].forEach(id => { $(id).checked = true; });
   if (phone.matches) setView("list");
   map.closePopup(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 });
@@ -645,7 +680,7 @@ $("nearClear").addEventListener("click", () => { setParam(""); clearNear(); show
 
 let t;
 $("q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { if (NEAR) clearNear(); render(); }, 200); });
-["fHyg", "fOrg", "fExp", "fPeriod", "fSgg"].forEach(id => $(id).addEventListener("change", render));
+["fHyg", "fOrg", "fExp", "fPeriod", "fSgg", "fKind"].forEach(id => $(id).addEventListener("change", render));
 $("fSido").addEventListener("change", () => { fillSgg(); render(); });
 
 // 테마가 바뀌면 마커 색을 다시 칠한다
@@ -656,7 +691,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 Promise.all([fetch("data/records.json").then(r => r.json()), fetch("data/meta.json").then(r => r.json()).catch(() => ({}))])
   .then(([recs, meta]) => {
     ALL = recs.map(r => ({ ...r, _o: null, _q: [r.name, r.address, r.item, r.violation, r.industry].join(" ").toLowerCase() }));
-    ALL.forEach(r => { r._o = origin(r); });
+    ALL.forEach(r => { r._o = origin(r); r._b = isButcher(r); r._m = r._b || MEAT.test(r.item + " " + r.violation); r._h = isHanwoo(r); });
     if (meta.updated) $("updated").innerHTML = `· <span class="num">${dot(meta.updated)}</span> 기준`;
     const sidos = [...new Set(ALL.map(r => r.sido).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
     $("fSido").insertAdjacentHTML("beforeend", sidos.map(s => `<option>${esc(s)}</option>`).join(""));
