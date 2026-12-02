@@ -148,6 +148,7 @@ aside { border-left: 3px solid var(--rule); background: var(--paper); display: f
 /* 지도 위 요소 */
 .cl { background: var(--ink); color: var(--paper); display: grid; place-items: center; font: 500 .78rem var(--f-num); border: 2px solid var(--paper); box-shadow: 0 0 0 1.5px var(--ink) }
 .pin { background: var(--seal); border: 3px solid var(--paper); box-shadow: 0 0 0 2px var(--seal); border-radius: 50% }
+.leaflet-tooltip.mk-label { font: 400 .95rem/1 var(--f-sign); color: var(--seal); background: var(--paper); border: 2px solid var(--seal); border-radius: 0; box-shadow: none; padding: 4px 7px }
 .leaflet-tooltip { font: 700 .85rem var(--f-body); border: 1.5px solid var(--rule); border-radius: 0; background: var(--paper); color: var(--ink); box-shadow: none }
 .leaflet-tooltip-top::before { border-top-color: var(--rule) }
 .leaflet-popup-content-wrapper { background: var(--paper); color: var(--ink); border-radius: 0; border: 2px solid var(--rule); box-shadow: 4px 4px 0 var(--rule) }
@@ -374,6 +375,33 @@ function setView(v) {
 $("vList").onclick = () => setView("list");
 $("vMap").onclick = () => setView("map");
 
+// 시장 검색: 시장 경계(OSM 구역) 안, 또는 주소·상호에 시장 이름이 들어간 기록만. 시장 밖 가게는 섞지 않는다.
+function inNear(r) {
+  const d = r.lat != null ? map.distance([r.lat, r.lng], [NEAR.lat, NEAR.lng]) : Infinity;
+  r._d = d;
+  if (!NEAR.market) return d <= NEAR.r;
+  if (d <= 2000 && (r.address + " " + r.name).replace(/\s+/g, "").includes(NEAR.market)) return true;
+  if (r.lat == null) return false;
+  return NEAR.poly ? inPoly(r.lat, r.lng, NEAR.poly, 30) : d <= NEAR.r;
+}
+function inPoly(lat, lng, rings, buf) {
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+  let inside = false, best = Infinity;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ay, ax] = ring[i], [by, bx] = ring[j];
+      if ((ay > lat) !== (by > lat) && lng < (bx - ax) * (lat - ay) / (by - ay) + ax) inside = !inside;
+      const px = (lng - ax) * kx, py = (lat - ay) * ky, ex = (bx - ax) * kx, ey = (by - ay) * ky;
+      const t = Math.max(0, Math.min(1, (px * ex + py * ey) / ((ex * ex + ey * ey) || 1)));
+      best = Math.min(best, Math.hypot(px - t * ex, py - t * ey));
+    }
+  }
+  return inside || best <= buf;
+}
+function nearLabel() {
+  if (!NEAR.market) return `<b>${esc(NEAR.label)}</b> 반경 ${km(NEAR.r)}`;
+  return NEAR.poly ? `<b>${esc(NEAR.label)}</b> 안` : `<b>${esc(NEAR.label)}</b> 중심 ${km(NEAR.r)}`;
+}
 function filtered() {
   const q = NEAR ? "" : $("q").value.trim().toLowerCase();
   const terms = q ? q.split(/\s+/) : [];
@@ -385,7 +413,7 @@ function filtered() {
     (!sido || r.sido === sido) && (!sgg || r.sigungu === sgg) &&
     (!since || (r.decisionDate || "") >= since) &&
     terms.every(t => r._q.includes(t)) &&
-    (!NEAR || (r.lat != null && (r._d = map.distance([r.lat, r.lng], [NEAR.lat, NEAR.lng])) <= NEAR.r)))
+    (!NEAR || inNear(r)))
     .sort(NEAR ? (a, b) => a._d - b._d : () => 0);
 }
 
@@ -400,7 +428,7 @@ function render() {
   renderList();
   if (NEAR) {
     $("near").hidden = false;
-    $("nearText").innerHTML = `<b>${esc(NEAR.label)}</b> 반경 ${km(NEAR.r)} · ${shown.length ? shown.length + "건" : "기록 없음"}`;
+    $("nearText").innerHTML = `${nearLabel()} · ${shown.length ? shown.length + "건" : "기록 없음"}`;
   } else $("near").hidden = true;
   if (!NEAR && geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
 }
@@ -431,7 +459,7 @@ function renderList() {
   if (!browsing()) { ul.innerHTML = intro(); $("count").textContent = ""; $("nogeo").textContent = ""; return; }
   if (!shown.length) {
     ul.innerHTML = NEAR
-      ? `<li class="zero"><strong>반경 ${km(NEAR.r)} 안 적발 기록 없음</strong><p>공공기관이 공개한 위생·원산지 위반 처분 가운데 이 근처 기록이 없다는 뜻이에요. 모든 가게가 점검받은 것은 아니에요.</p></li>`
+      ? `<li class="zero"><strong>${NEAR.market ? (NEAR.poly ? "시장 안" : "시장 중심 " + km(NEAR.r) + " 안") : "반경 " + km(NEAR.r) + " 안"} 적발 기록 없음</strong><p>공공기관이 공개한 위생·원산지 위반 처분 가운데 이 근처 기록이 없다는 뜻이에요. 모든 가게가 점검받은 것은 아니에요.</p></li>`
       : `<li class="empty">이름이 일치하는 기록이 없어요. 시장이나 동네 이름이라면 <b>위치로 이동</b>을 눌러 보세요.</li>`;
     return;
   }
@@ -486,20 +514,42 @@ function clearNear() {
   if (pin) { map.removeLayer(pin); pin = null; }
 }
 
-async function placeSearch(q) {
+async function nomi(q, extra = {}) {
   const url = "https://nominatim.openstreetmap.org/search?" + new URLSearchParams({
-    q, format: "jsonv2", countrycodes: "kr", limit: "1", "accept-language": "ko",
-    viewbox: "124,38.9,132,32.8", bounded: "1"
+    q, format: "jsonv2", countrycodes: "kr", limit: "10", "accept-language": "ko",
+    viewbox: "124,38.9,132,32.8", bounded: "1", ...extra
   });
   for (let i = 0; i < 2; i++) {  // 지명 검색이 잠깐 실패하면 한 번 더 시도
     try {
       const res = await fetch(url, { headers: { "Accept": "application/json" } });
       if (!res.ok) throw new Error(res.status);
-      const [hit] = await res.json();
-      return hit ? { lat: +hit.lat, lng: +hit.lon, label: q, r: 1000 } : null;
+      return await res.json();
     } catch { await new Promise(r => setTimeout(r, 800)); }
   }
   return null;
+}
+const rings = g => g.type === "Polygon" ? g.coordinates.map(r => r.map(([x, y]) => [y, x]))
+  : g.type === "MultiPolygon" ? g.coordinates.flat().map(r => r.map(([x, y]) => [y, x])) : null;
+const isArea = h => h.geojson && /Polygon/.test(h.geojson.type) &&
+  (h.type === "marketplace" || h.type === "retail" || h.type === "commercial" || /시장/.test(h.name || ""));
+async function placeSearch(q) {
+  const market = /시장$/.test(q.replace(/\s+/g, "")) ? q.trim().split(/\s+/).pop() : null;
+  if (!market) {
+    const hits = await nomi(q);
+    const hit = hits && hits[0];
+    return hit ? { lat: +hit.lat, lng: +hit.lon, label: q, r: 1000 } : null;
+  }
+  const geo = { polygon_geojson: "1", polygon_threshold: "0.00002" };
+  const hits = await nomi(q, geo);
+  if (!hits || !hits.length) return null;
+  let area = hits.find(isArea);
+  const pt = area || hits.find(h => h.type === "marketplace") || hits[0];
+  if (!area && q.trim() !== market) {   // "대구 서문시장"처럼 지역을 붙였을 때, 시장 이름만으로 다시 찾아 가까운 구역을 쓴다
+    const more = await nomi(market, geo) || [];
+    area = more.find(h => isArea(h) && map.distance([+h.lat, +h.lon], [+pt.lat, +pt.lon]) < 1500);
+  }
+  const src = area || pt;
+  return { lat: +src.lat, lng: +src.lon, label: market, market, poly: area ? rings(area.geojson) : null, r: area ? 0 : 150 };
 }
 
 $("searchForm").addEventListener("submit", async (e) => {
@@ -513,9 +563,15 @@ $("searchForm").addEventListener("submit", async (e) => {
   if (place) {
     clearNear();
     NEAR = place;
-    pin = L.marker([place.lat, place.lng], { icon: L.divIcon({ className: "pin", iconSize: [16, 16] }), keyboard: false })
-      .bindTooltip(q, { permanent: true, direction: "top", offset: [0, -10] }).addTo(map);
-    map.flyTo([place.lat, place.lng], 16, { duration: 0.8 });
+    if (place.poly) {
+      pin = L.polygon(place.poly, { color: "#c8281e", weight: 2.5, fillOpacity: 0.06, dashArray: "6 4", interactive: false })
+        .bindTooltip(place.label, { permanent: true, direction: "center", className: "mk-label" }).addTo(map);
+      map.flyToBounds(pin.getBounds().pad(0.25), { maxZoom: 18, duration: 0.8 });
+    } else {
+      pin = L.marker([place.lat, place.lng], { icon: L.divIcon({ className: "pin", iconSize: [16, 16] }), keyboard: false })
+        .bindTooltip(place.label, { permanent: true, direction: "top", offset: [0, -10] }).addTo(map);
+      map.flyTo([place.lat, place.lng], place.market ? 17 : 16, { duration: 0.8 });
+    }
     render();
     $("q").blur();
   } else {
@@ -530,7 +586,7 @@ function setParam(q) {
 $("shareBtn").addEventListener("click", async () => {
   const q = $("q").value.trim();
   const url = location.origin + location.pathname + (q && NEAR && NEAR.label !== "내 위치" ? "?q=" + encodeURIComponent(q) : "");
-  const text = q && NEAR && NEAR.label !== "내 위치" ? `${q} 주변 위생·원산지 위반 기록` : "시장 가기 전에, 먹기 전에. 위생·원산지 위반 기록 지도";
+  const text = q && NEAR && NEAR.label !== "내 위치" ? (NEAR.market ? `${NEAR.label} 위생·원산지 위반 기록` : `${q} 주변 위생·원산지 위반 기록`) : "시장 가기 전에, 먹기 전에. 위생·원산지 위반 기록 지도";
   if (navigator.share) { try { await navigator.share({ title: "먹기 전에 지도", text, url }); } catch (e) {} return; }
   try { await navigator.clipboard.writeText(url); say("링크를 복사했어요. 단톡방이나 커뮤니티에 붙여 넣어 보세요."); }
   catch (e) { say(url); }
