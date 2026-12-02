@@ -134,6 +134,13 @@ aside { border-left: 3px solid var(--rule); background: var(--paper); display: f
 .board-head h2 { font: 400 1.25rem/1 var(--f-sign); margin: 0 }
 .board-head .count { font-size: .9rem }
 .board-head .nogeo { margin-left: auto; font-size: .78rem; color: var(--ink-2) }
+.near select { margin-left: auto; background: var(--paper); color: var(--ink); border: 0; font: 500 .9rem var(--f-body); padding: 4px 6px }
+.near select + button { margin-left: 0 !important }
+.pickpop { display: grid; gap: 8px; min-width: 190px } .pickpop b { font: 400 1.05rem var(--f-sign) }
+.pickpop .row { display: flex; gap: 6px } .pickpop button { flex: 1; border: 1.5px solid var(--seal); background: #fff; color: var(--seal); font: 700 .9rem var(--f-body); padding: 7px 0; cursor: pointer }
+.pickpop button:hover { background: var(--seal); color: #fff }
+.ring-label { background: var(--seal); color: #fff; font: 700 .8rem var(--f-body); padding: 2px 7px; white-space: nowrap; transform: translate(-50%, -50%); width: max-content }
+.maphint { background: var(--paper); color: var(--ink); border: 1.5px solid var(--rule); padding: 6px 10px; font-size: .82rem; pointer-events: none }
 .near { display: flex; align-items: center; gap: 10px; padding: 9px 16px; background: var(--ink); color: var(--paper); font-size: .9rem }
 .near button { margin-left: auto; background: none; border: 1.5px solid var(--paper); color: var(--paper); font: inherit; font-size: .8rem; padding: 3px 9px; cursor: pointer }
 #list { overflow-y: auto; flex: 1; margin: 0; padding: 0; list-style: none }
@@ -269,7 +276,7 @@ dialog button { background: var(--ink); color: var(--paper); border: 0; font: in
 <main class="show-list">
   <div id="map" role="region" aria-label="지도"></div>
   <aside>
-    <div class="near" id="near" hidden><span id="nearText"></span><button id="nearClear" type="button">전체 보기</button></div>
+    <div class="near" id="near" hidden><span id="nearText"></span><select id="nearR" aria-label="반경"><option value="300">300m</option><option value="500">500m</option><option value="1000">1km</option><option value="3000">3km</option><option value="5000">5km</option></select><button id="nearClear" type="button">전체 보기</button></div>
     <div class="board-head" id="boardHead"><h2>적발 기록</h2><span class="count num" id="count">불러오는 중…</span><span class="nogeo" id="nogeo"></span></div>
     <ul id="list"></ul>
   </aside>
@@ -327,6 +334,29 @@ const cluster = L.markerClusterGroup({
 });
 map.addLayer(cluster);
 
+// 지도에서 아무 곳이나 누르면 그 지점 기준 반경으로 본다
+let ring = null, ringLabel = null;
+const hint = L.control({ position: "bottomleft" });
+hint.onAdd = () => L.DomUtil.create("div", "maphint");
+hint.addTo(map);
+document.querySelector(".maphint").textContent = "지도를 누르면 그 지점 주변 기록을 볼 수 있어요";
+map.on("click", (e) => {
+  const { lat, lng } = e.latlng;
+  L.popup({ closeButton: true, className: "pick-pop" }).setLatLng(e.latlng).setContent(
+    `<div class="pickpop"><b>이 지점 주변 보기</b><div class="row">${[300, 1000, 3000].map(r => `<button type="button" data-r="${r}">${km(r)}</button>`).join("")}</div></div>`
+  ).openOn(map);
+  document.querySelectorAll(".pickpop button").forEach(b => b.addEventListener("click", () => {
+    map.closePopup();
+    clearNear(); setParam(""); $("q").value = "";
+    NEAR = { lat, lng, label: "고른 지점", r: +b.dataset.r };
+    pin = L.marker([lat, lng], { icon: L.divIcon({ className: "pin", iconSize: [16, 16] }), keyboard: false }).addTo(map);
+    hint.remove();
+    render();
+    map.flyToBounds(ring.getBounds(), { duration: 0.6 });
+    if (phone.matches) say(`반경 ${km(NEAR.r)} 안 ${shown.length}건. 목록 탭에서 자세히 볼 수 있어요.`);
+  }));
+});
+
 const kind = (r) => r.expired ? "exp" : (r.category === "위생·안전" ? "hyg" : "org");
 const color = (r) => css({ hyg: "--blue", org: "--seal", exp: "--void" }[kind(r)]);
 const stamp = (r) => `<span class="stamp ${r.category === "위생·안전" ? "hyg" : "org"}">${r.category === "위생·안전" ? "위생" : "원산지"}</span>` + (r.expired ? `<span class="stamp exp">기한 만료</span>` : "");
@@ -370,7 +400,7 @@ function detail(r) {
 
 function marker(r) {
   if (markers.has(r.id)) return markers.get(r.id);
-  const m = L.circleMarker([r.lat, r.lng], { radius: 7, weight: 2, color: css("--paper"), fillColor: color(r), fillOpacity: 1 });
+  const m = L.circleMarker([r.lat, r.lng], { radius: 7, weight: 2, color: css("--paper"), fillColor: color(r), fillOpacity: 1, bubblingMouseEvents: false });
   m.bindPopup(() => detail(r), { maxWidth: 350 });
   markers.set(r.id, m);
   return m;
@@ -452,6 +482,14 @@ function render() {
   renderList();
   if (NEAR) {
     $("near").hidden = false;
+    $("nearR").value = String(NEAR.r);
+    if (!ring) ring = L.circle([NEAR.lat, NEAR.lng], { radius: NEAR.r, color: css("--seal"), weight: 2.5, dashArray: "7 5", fillColor: css("--seal"), fillOpacity: 0.05, interactive: false }).addTo(map);
+    else ring.setLatLng([NEAR.lat, NEAR.lng]).setRadius(NEAR.r);
+    // 원 위쪽 가장자리에 반경 글씨
+    const top = [NEAR.lat + NEAR.r / 110540, NEAR.lng];
+    if (!ringLabel) ringLabel = L.marker(top, { interactive: false, keyboard: false, icon: L.divIcon({ className: "ring-label", html: "", iconSize: null }) }).addTo(map);
+    ringLabel.setLatLng(top);
+    ringLabel.getElement() && (ringLabel.getElement().textContent = "반경 " + km(NEAR.r));
     $("nearText").innerHTML = `${nearLabel()} · ${shown.length ? shown.length + "건" : "기록 없음"}` +
       (NEAR.market && shown.length ? ` <span class="in-n">시장 안 ${shown.filter(r => r._in).length}건</span>` : "");
   } else $("near").hidden = true;
@@ -558,6 +596,8 @@ function fillSgg() {
 
 function clearNear() {
   NEAR = null;
+  if (ring) { map.removeLayer(ring); ring = null; }
+  if (ringLabel) { map.removeLayer(ringLabel); ringLabel = null; }
   if (pin) { map.removeLayer(pin); pin = null; }
 }
 
@@ -688,6 +728,11 @@ $("meBtn").addEventListener("click", () => {
     if (err.code === 1) return posFail(err);
     navigator.geolocation.getCurrentPosition(gotPos, posFail, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   }, { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 });
+});
+$("nearR").addEventListener("change", () => {
+  if (!NEAR) return;
+  NEAR.r = +$("nearR").value; render();
+  map.flyToBounds(ring.getBounds(), { duration: 0.5 });
 });
 $("nearClear").addEventListener("click", () => { setParam(""); clearNear(); showAll = false; $("q").value = ""; render(); map.flyTo([36.3, 127.8], 7, { duration: 0.6 }); });
 
