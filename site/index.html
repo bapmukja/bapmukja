@@ -105,6 +105,10 @@ select:disabled { opacity: .5 }
 .intro h4 { margin: 0 0 8px; font-size: .78rem; letter-spacing: .08em; color: var(--ink-2); font-weight: 500 }
 .picks { display: flex; flex-wrap: wrap; gap: 6px }
 .pick { border: 1.5px solid var(--rule); background: var(--paper); color: var(--ink); font: 500 .92rem var(--f-body); padding: 7px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline }
+.grp { padding: 8px 16px; font: 400 1rem/1.3 var(--f-sign); background: var(--wash); border-bottom: 1.5px solid var(--rule); color: var(--ink-2) }
+.in-n { background: var(--seal); color: #fff; padding: 1px 6px; margin-left: 4px; font-size: .85em }
+.grp.in { background: var(--seal); color: #fff }
+.grp small { font: 400 .76rem var(--f-body); margin-left: 6px }
 .meatbox { border: 2px solid var(--rule); padding: 14px; display: grid; gap: 10px; background: var(--wash) }
 .meatbox h4 { margin: 0 }
 .meatbtn { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; border: 2px solid var(--seal); background: var(--paper); color: var(--seal); padding: 12px 14px; cursor: pointer; font-family: var(--f-body) }
@@ -396,10 +400,12 @@ $("vMap").onclick = () => setView("map");
 function inNear(r) {
   const d = r.lat != null ? map.distance([r.lat, r.lng], [NEAR.lat, NEAR.lng]) : Infinity;
   r._d = d;
+  r._in = false;
   if (!NEAR.market) return d <= NEAR.r;
-  if (d <= 2000 && (r.address + " " + r.name).replace(/\s+/g, "").includes(NEAR.market)) return true;
-  if (r.lat == null) return false;
-  return NEAR.poly ? inPoly(r.lat, r.lng, NEAR.poly, 30) : d <= NEAR.r;
+  // 시장 검색: 반경 1km를 보여 주되, 시장 안(경계 안 또는 주소·상호에 시장 이름)과 밖을 나눠 표시한다
+  r._in = (d <= 2000 && (r.address + " " + r.name).replace(/\s+/g, "").includes(NEAR.market)) ||
+    (r.lat != null && (NEAR.poly ? inPoly(r.lat, r.lng, NEAR.poly, 30) : d <= 150));
+  return r._in || d <= NEAR.r;
 }
 function inPoly(lat, lng, rings, buf) {
   const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
@@ -417,7 +423,7 @@ function inPoly(lat, lng, rings, buf) {
 }
 function nearLabel() {
   if (!NEAR.market) return `<b>${esc(NEAR.label)}</b> 반경 ${km(NEAR.r)}`;
-  return NEAR.poly ? `<b>${esc(NEAR.label)}</b> 안` : `<b>${esc(NEAR.label)}</b> 중심 ${km(NEAR.r)}`;
+  return `<b>${esc(NEAR.label)}</b> 주변 ${km(NEAR.r)}`;
 }
 function filtered() {
   const q = NEAR ? "" : $("q").value.trim().toLowerCase();
@@ -432,7 +438,7 @@ function filtered() {
     (!since || (r.decisionDate || "") >= since) &&
     terms.every(t => r._q.includes(t)) &&
     (!NEAR || inNear(r)))
-    .sort(NEAR ? (a, b) => a._d - b._d : () => 0);
+    .sort(NEAR ? (a, b) => (b._in - a._in) || (a._d - b._d) : () => 0);
 }
 
 function render() {
@@ -446,7 +452,8 @@ function render() {
   renderList();
   if (NEAR) {
     $("near").hidden = false;
-    $("nearText").innerHTML = `${nearLabel()} · ${shown.length ? shown.length + "건" : "기록 없음"}`;
+    $("nearText").innerHTML = `${nearLabel()} · ${shown.length ? shown.length + "건" : "기록 없음"}` +
+      (NEAR.market && shown.length ? ` <span class="in-n">시장 안 ${shown.filter(r => r._in).length}건</span>` : "");
   } else $("near").hidden = true;
   if (!NEAR && geo.length && ($("fSido").value || $("q").value)) map.fitBounds(L.latLngBounds(geo.map(r => [r.lat, r.lng])).pad(0.1), { maxZoom: 15 });
 }
@@ -491,13 +498,19 @@ function renderList() {
   if (!browsing()) { ul.innerHTML = intro(); $("count").textContent = ""; $("nogeo").textContent = ""; return; }
   if (!shown.length) {
     ul.innerHTML = NEAR
-      ? `<li class="zero"><strong>${NEAR.market ? (NEAR.poly ? "시장 안" : "시장 중심 " + km(NEAR.r) + " 안") : "반경 " + km(NEAR.r) + " 안"} 적발 기록 없음</strong><p>공공기관이 공개한 위생·원산지 위반 처분 가운데 이 근처 기록이 없다는 뜻이에요. 모든 가게가 점검받은 것은 아니에요.</p></li>`
+      ? `<li class="zero"><strong>${NEAR.market ? "시장 안과 주변 " + km(NEAR.r) : "반경 " + km(NEAR.r) + " 안"} 적발 기록 없음</strong><p>공공기관이 공개한 위생·원산지 위반 처분 가운데 이 근처 기록이 없다는 뜻이에요. 모든 가게가 점검받은 것은 아니에요.</p></li>`
       : `<li class="empty">이름이 일치하는 기록이 없어요. 시장이나 동네 이름이라면 <b>위치로 이동</b>을 눌러 보세요.</li>`;
     return;
   }
+  let grp = null;
   ul.innerHTML = shown.slice(0, limit).map(r => {
+    let sep = "";
+    if (NEAR && NEAR.market && grp !== r._in) {
+      grp = r._in;
+      sep = `<li class="grp${r._in ? " in" : ""}">${r._in ? `${esc(NEAR.label)} 안` : `${esc(NEAR.label)} 밖 · 주변 ${km(NEAR.r)} <small>시장에 속한 가게가 아니에요</small>`}</li>`;
+    }
     const dist = NEAR ? `<span class="dist num">${r._d < 1000 ? Math.round(r._d) + "m" : (r._d / 1000).toFixed(1) + "km"}</span> · ` : "";
-    return `<li class="rec${r.expired ? " expired" : ""}" data-id="${esc(r.id)}" tabindex="0">
+    return sep + `<li class="rec${r.expired ? " expired" : ""}" data-id="${esc(r.id)}" tabindex="0">
       <div class="top">${stamp(r)}<span class="name">${esc(r.name)}</span><span class="date num">${dot(r.decisionDate)}</span></div>
       ${r._o ? board(r) : `<div class="viol">${esc(r.item ? r.item + " · " : "")}${esc(r.violation)}</div>`}
       ${(r._b && $("fKind").value !== "butcher") || r._h ? `<div class="tags">${r._b && $("fKind").value !== "butcher" ? `<span class="tag">정육점</span>` : ""}${r._h ? `<span class="tag hot">한우 둔갑</span>` : ""}</div>` : ""}
@@ -583,7 +596,7 @@ async function placeSearch(q) {
     area = more.find(h => isArea(h) && map.distance([+h.lat, +h.lon], [+pt.lat, +pt.lon]) < 1500);
   }
   const src = area || pt;
-  return { lat: +src.lat, lng: +src.lon, label: market, market, poly: area ? rings(area.geojson) : null, r: area ? 0 : 150 };
+  return { lat: +src.lat, lng: +src.lon, label: market, market, poly: area ? rings(area.geojson) : null, r: 1000 };
 }
 
 $("searchForm").addEventListener("submit", async (e) => {
